@@ -73,19 +73,17 @@ describe('session type (1:1 gate)', () => {
     expect(isOneOnOneType(null)).toBe(false);
   });
 
-  it('falls back to the active quick preset while its prompt is still in use', () => {
-    state.settings = { meetingPreset: 'minutes', customPrompt: 'P', activeQuickPreset: { id: 'one_on_one', name: '1:1', prompt: 'P' } };
+  it('a session is 1:1 when its style is the 1:1 대화 style', () => {
+    state.settings = { meetingPreset: 'conversation' };
     expect(currentSessionType()).toBe('one_on_one');
     expect(isOneOnOneSession()).toBe(true);
-    // The user changed the style afterwards: the stale preset no longer counts.
-    state.settings.customPrompt = 'other';
-    expect(currentSessionType()).toBe('minutes');
+    // Switched to 회의 mid-recording ("강의 ▾" chip): no longer 1:1
+    state.settings.meetingPreset = 'minutes';
     expect(isOneOnOneSession()).toBe(false);
   });
 
-  it('reads the persisted activeQuickPreset when settings were rebuilt without it', () => {
-    saveSettings({ activeQuickPreset: { id: 'one_on_one', prompt: 'P' } });
-    state.settings = { meetingPreset: 'minutes', customPrompt: 'P' };
+  it('old saved 1:1 presets (consult / study ids) still count as 1:1 via the migration', () => {
+    state.settings = { meetingPreset: 'copilot', activeQuickPreset: { id: 'consult' } };
     expect(isOneOnOneSession()).toBe(true);
   });
 });
