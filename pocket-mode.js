@@ -281,6 +281,7 @@ export function initPocketMode() {
   on('recording:started', () => sync());
   // The preset/type switcher (quick-presets / start screen) should emit this after changing type.
   on('preset:changed', () => sync());
+  on('sessionType:change', () => sync()); // "강의 ▾" chip switched the type mid-recording
   on('quickPreset:start', () => setTimeout(sync, 0));
   on('memo:add', () => renderMarks());
 }
