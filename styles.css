@@ -306,6 +306,10 @@ body.loaded-mode #btnRecord,
 body.loaded-mode #btnEndMeeting,
 body.loaded-mode #btnResumeMeeting,
 body.loaded-mode #btnNewMeeting { display: none; }
+/* Ended: 이어서 녹음 + 새 세션 replace the record button (one way to record) */
+body.is-ended #btnRecord { display: none; }
+body.is-ended #btnResumeMeeting,
+body.is-ended #btnNewMeeting { min-height: 40px; padding: 6px 16px; }
 
 /* Loaded Save Modal */
 .loaded-save-modal { max-width: 400px; }
@@ -2546,12 +2550,16 @@ body.bar-compact .bottom-overflow-menu .bottom-divider {
 }
 .viewer-meta-item {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: 4px;
+  min-width: 0;
 }
+/* Label stays on one line; a long value wraps beside it instead of squeezing it. */
 .viewer-meta-label {
   font-weight: 600;
   color: var(--text-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 /* Viewer re-analysis bar */
 #viewerReanalysisSlot { flex-shrink: 0; }
@@ -9022,6 +9030,12 @@ body.is-paused .rec-live-dot {
   border-radius: 2px;
 }
 body.is-paused .rec-live-timer { color: var(--text-secondary); }
+/* Phones: the bottom bar's live timer already shows dot + time, so the header pill's
+   copy is dropped while recording/paused (the header keeps the title + type chip). */
+@media (max-width: 600px) {
+  body.is-recording #meetingPill,
+  body.is-paused #meetingPill { display: none; }
+}
 
 /* The record-button engine badge ("WS"…) is never shown — engine lives in #sttStatusChip */
 #sttEngineBadge { display: none !important; }
@@ -9606,6 +9620,7 @@ html.pocket-active .toast {
 .mat-paste-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 8px 12px; font-size: var(--fs-sm); }
 .mat-file-btn { position: relative; cursor: pointer; }
 .mat-file-btn:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (max-width: 760px) { .mat-file-btn { min-height: 44px; display: inline-flex; align-items: center; } }
 .mat-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
 .mat-chips[hidden] { display: none; }
 .mat-chip {

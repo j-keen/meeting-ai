@@ -579,6 +579,7 @@ function init() {
     resetHistorySort();
     refreshHistoryGrid();
     updateTrashBadge();
+    delete $('#historyModal').dataset.origin;
     $('#historyModal').hidden = false;
   });
   $('#btnTrashToggle')?.addEventListener('click', () => {
@@ -643,7 +644,10 @@ function init() {
       const viewer = $('#viewerModal');
       // Remember the origin across prev/next navigation; a fresh open from 기록 resets it.
       if (from) viewer.dataset.origin = from;
-      else if (viewer.hidden) delete viewer.dataset.origin;
+      else if (viewer.hidden) {
+        if (!$('#historyModal').hidden) viewer.dataset.origin = 'history';
+        else delete viewer.dataset.origin;
+      }
       viewer.hidden = false;
       // Opened from 최근: × goes back to the start screen, so "← 목록" would mislead.
       const back = $('#btnViewerBack');
@@ -703,6 +707,7 @@ function init() {
     loadMeeting(meeting);
 
     // Close history & viewer modals
+    delete $('#historyModal').dataset.origin;
     $('#historyModal').hidden = true;
     $('#viewerModal').hidden = true;
     updateInboxBadge();
@@ -1485,6 +1490,8 @@ function openMinutesPreviewWithLoading() {
   const badge = $('#minutesGeneratedBadge');
   if (badge) badge.hidden = true;
 
+  // The format select shows the type being generated (the session's current type), not the last one
+  syncDocKindSelect();
   modal.hidden = false;
 }
 

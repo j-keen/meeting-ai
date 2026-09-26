@@ -95,7 +95,6 @@ initSessionUI({
     }
   },
   onNew: () => resetMeeting(),
-  onDocGen: () => emit('docGenerator:open'),
   onEditInfo: () => {
     const m = getMeeting(state.loadedMeetingId);
     if (m) showEndMeetingModal(m);

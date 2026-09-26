@@ -417,19 +417,34 @@ export function initHeaderOverflow() {
 // ===== Modal Helpers =====
 /**
  * Close the meeting viewer and go back where it was opened from: the start screen when
- * it came from 최근 (origin "launcher"), otherwise the 회의 기록 list when `toList`.
+ * it came from 최근 (origin "launcher"), otherwise the 회의 기록 list when it was opened from
+ * that list (origin "history") or when `toList`.
  */
 export function closeViewer({ toList = false } = {}) {
   const viewer = document.getElementById('viewerModal');
   if (!viewer) return;
-  const fromLauncher = viewer.dataset.origin === 'launcher';
+  const origin = viewer.dataset.origin;
   viewer.hidden = true;
   delete viewer.dataset.origin;
-  if (fromLauncher) {
+  if (origin === 'launcher') {
     if (state.phase === 'idle') emit('launcher:open');
-  } else if (toList) {
+  } else if (toList || origin === 'history') {
     const history = document.getElementById('historyModal');
     if (history) history.hidden = false;
+  }
+}
+
+/**
+ * Close any modal overlay (×, Escape, backdrop). The viewer and the 기록 list go back to
+ * the start screen when they were opened from it; everything else just hides.
+ */
+export function closeModal(modal) {
+  if (!modal) return;
+  if (modal.id === 'viewerModal') { closeViewer(); return; }
+  modal.hidden = true;
+  if (modal.id === 'historyModal' && modal.dataset.origin === 'launcher') {
+    delete modal.dataset.origin;
+    if (state.phase === 'idle') emit('launcher:open');
   }
 }
 
@@ -437,8 +452,7 @@ export function initModals() {
   document.querySelectorAll('.modal-close').forEach(btn => {
     btn.addEventListener('click', () => {
       const modalId = btn.dataset.close;
-      if (modalId === 'viewerModal') closeViewer();
-      else if (modalId) document.getElementById(modalId).hidden = true;
+      if (modalId) closeModal(document.getElementById(modalId));
     });
   });
   document.querySelectorAll('.modal-overlay').forEach(overlay => {
@@ -447,7 +461,7 @@ export function initModals() {
       mouseDownTarget = e.target;
     });
     overlay.addEventListener('click', (e) => {
-      if (e.target === overlay && mouseDownTarget === overlay) overlay.hidden = true;
+      if (e.target === overlay && mouseDownTarget === overlay) closeModal(overlay);
       mouseDownTarget = null;
     });
   });
@@ -467,16 +481,16 @@ export function toggleTheme() {
 export function initKeyboardShortcuts() {
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
-      // viewerModal -> historyModal
+      // viewerModal -> where it was opened from (기록 list / start screen)
       const viewerModal = $('#viewerModal');
       if (viewerModal && !viewerModal.hidden) {
-        closeViewer({ toList: true });
+        closeViewer();
         return;
       }
       // If any modal is open, close it first and stop
       const openModals = document.querySelectorAll('.modal-overlay:not([hidden])');
       if (openModals.length > 0) {
-        openModals.forEach(m => m.hidden = true);
+        openModals.forEach(m => closeModal(m));
         return;
       }
       $('#contextPopup').hidden = true;

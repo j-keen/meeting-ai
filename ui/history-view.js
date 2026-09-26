@@ -363,6 +363,7 @@ export function renderHistoryGrid(meetings, { searchTerm = '', filterType = '', 
     `;
     grid.appendChild(empty);
     $('#btnHistoryEmptyStart')?.addEventListener('click', () => {
+      delete $('#historyModal').dataset.origin;
       $('#historyModal').hidden = true;
       emit('launcher:open');
     });

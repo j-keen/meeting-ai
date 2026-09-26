@@ -129,7 +129,13 @@ export function showLauncherModal() {
     closeLauncher();
     startWithPreset(selected);
   };
-  $('#btnStartHistory').onclick = () => { closeLauncher(); $('#btnHistory')?.click(); };
+  $('#btnStartHistory').onclick = () => {
+    closeLauncher();
+    $('#btnHistory')?.click();
+    // Closing 기록 comes back here (see closeModal in ui.js)
+    const history = $('#historyModal');
+    if (history) history.dataset.origin = 'launcher';
+  };
   $('#btnStartSettings').onclick = () => { closeLauncher(); $('#btnSettings')?.click(); };
 
   // Keyboard: 1-9 select a chip, Enter records, Esc closes (one handler at a time).
