@@ -3,7 +3,8 @@
 // matching the original ui.js implementation.
 
 import { state, emit } from '../event-bus.js';
-import { t, getDateLocale } from '../i18n.js';
+import { t, getDateLocale, getLanguage } from '../i18n.js';
+import { getQuickPreset, localizePreset } from '../quick-presets.js';
 import { confirmDialog, promptDialog } from './dialogs.js';
 import { closeViewer } from '../ui.js';
 import { renderMarkdown } from '../chat.js';
@@ -13,7 +14,14 @@ import { formatTime, escapeHtml } from '../utils.js';
 /** Display name for a stored preset id (copilot / minutes / learning / custom_…), never the raw id. */
 export function presetLabel(presetId) {
   const builtIn = { copilot: 'settings.preset_copilot', minutes: 'settings.preset_minutes', learning: 'settings.preset_learning' };
-  if (!presetId) return t('settings.preset_copilot');
+  if (!presetId) presetId = 'copilot'; // old sessions without a type were the default meeting style
+  // Current built-ins (강의 / 회의 / 1:1 대화) — also covers their style ids and old preset ids
+  if (!String(presetId).startsWith('custom_')) {
+    try {
+      const qp = getQuickPreset(presetId);
+      if (qp) return localizePreset(qp, getLanguage()).name;
+    } catch { /* fall through to the legacy labels */ }
+  }
   if (builtIn[presetId]) return t(builtIn[presetId]);
   try {
     const ct = loadCustomTypes().find(c => c.id === presetId);
