@@ -35,6 +35,7 @@ let isAnalyzing = false;
 // A rerun requested while an analysis is streaming (chat "다시 분석해줘", 즉시 분석, context
 // change) runs once right after it instead of being dropped.
 let pendingAnalysis = false;
+let pendingFresh = false; // the queued rerun must start from scratch (session type switch)
 let isCorrecting = false;
 let charsSinceLastAnalysis = 0;
 let linesSinceLastAnalysis = 0;
@@ -417,8 +418,12 @@ export function isAnalysisRunning() {
   return isAnalyzing;
 }
 
-export async function runAnalysis() {
-  if (isAnalyzing) { pendingAnalysis = true; return; }
+/**
+ * @param {{ fresh?: boolean }} [opts] fresh: ignore the previous analysis and read the whole
+ *   transcript again (the session type changed, so the old notes have the wrong shape).
+ */
+export async function runAnalysis({ fresh = false } = {}) {
+  if (isAnalyzing) { pendingAnalysis = true; if (fresh) pendingFresh = true; return; }
   if (!isAiAvailable()) {
     showToast(t('toast.ai_unavailable'), 'warning');
     return;
@@ -439,7 +444,7 @@ export async function runAnalysis() {
   }
 
   try {
-    const lastAnalysis = [...state.analysisHistory].reverse().find(a => !a.isFinalMinutes) || null;
+    const lastAnalysis = fresh ? null : ([...state.analysisHistory].reverse().find(a => !a.isFinalMinutes) || null);
 
     const previousSummary = lastAnalysis
       ? (lastAnalysis.markdown
@@ -560,8 +565,10 @@ export async function runAnalysis() {
     state.analysisInFlight = false;
     onAnalysisComplete();
     if (pendingAnalysis) {
+      const again = pendingFresh;
       pendingAnalysis = false;
-      setTimeout(() => runAnalysis(), 0);
+      pendingFresh = false;
+      setTimeout(() => runAnalysis({ fresh: again }), 0);
     }
   }
 }
@@ -1101,6 +1108,8 @@ function fetchAndCacheTitles(chipsEl, titleInput, suggestionsEl, force = false) 
       titles: [...new Set([result.title, ...(result.alternatives || [])].filter(Boolean))],
       tags: result.tags || [],
     };
+    // Still the provisional "9월 27일 강의" title → take the AI's title (the chips can change it)
+    if (state.provisionalTitle && titleInput.value.trim() === state.provisionalTitle) titleInput.value = result.title;
     renderTitleChips(state.aiTitleCached.titles, chipsEl, titleInput);
 
   }).catch(() => {
@@ -1490,6 +1499,7 @@ export async function generateFinalMeetingMinutes(template, promptConfig = {}) {
     referenceDoc: promptConfig.referenceDoc || '',
     basePromptOverride: promptConfig.basePromptOverride || '',
     userInstruction: promptConfig.userInstruction || '',
+    docKind: promptConfig.docKind || '',
     metadata,
     onStream: (textSoFar) => {
       const target = previewContent || aiContainer;

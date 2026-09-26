@@ -28,14 +28,14 @@ import { initChat, loadChatHistory, renderMarkdown, initFaq } from './chat.js';
 import { initMeetingPrepForm, openMeetingPrepForm, isMeetingPrepActive } from './meeting-prep.js';
 import { t, setLanguage, setAiLanguage, getDateLocale, getAiLanguage, setTermVariantResolver, refreshTermVariants } from './i18n.js';
 import { confirmDialog, promptDialog } from './ui/dialogs.js';
-import { refineSectionContent, getDefaultMinutesPrompt, getPromptForType } from './ai.js';
+import { refineSectionContent, getDefaultMinutesPrompt, getPromptForType, getFinalDocKind } from './ai.js';
 import { parseMarkdownBlocks, blocksToMarkdown } from './ui/analysis.js';
 import { handleExport, handleExportMeeting } from './export-md.js';
 import { exportPDF, exportWord } from './export-doc.js';
 import { showLauncherModal } from './launcher.js';
 import { openCompareModal, runCompareAnalysis, applyComparePromptAsDefault } from './compare.js';
 import { initPromptBuilder } from './prompt-builder.js';
-import { initQuickStart } from './quick-start.js';
+import { initQuickStart, applyPresetConfig, updateSessionTypeChip } from './quick-start.js';
 import { initDocGenerator, openDocGenerator } from './doc-generator.js';
 import { initDeepSetup } from './deep-setup.js';
 import { initPromptAdjuster } from './prompt-adjuster.js';
@@ -78,11 +78,14 @@ function updateInboxBadge() {
 // ===== Init =====
 function init() {
   const savedSettings = loadSettings();
-  // Lecture sessions say "강의 노트 / 강의 저장" instead of "회의록 / 회의 저장" (i18n TERM_VARIANTS).
-  // The save modal in edit mode follows the edited meeting's type.
+  // Lecture sessions say "강의 노트 / 강의 저장", 1:1 sessions "대화 노트 / 대화 저장" instead of
+  // "회의록 / 회의 저장" (i18n TERM_VARIANTS). The save modal in edit mode follows the edited meeting's type.
   setTermVariantResolver(() => {
+    // A "remake as …" choice in the minutes preview renames the document too
+    const kind = !state._editMode && state.minutesPromptConfig?.docKind;
+    if (kind) return kind === 'meeting' ? null : kind;
     const preset = state._editMode ? state._editPreset : state.settings?.meetingPreset;
-    return preset === 'learning' ? 'lecture' : null;
+    return preset === 'learning' ? 'lecture' : preset === 'conversation' ? 'conversation' : null;
   });
   setLanguage(savedSettings.uiLanguage || 'auto');
   setAiLanguage(savedSettings.aiLanguage || 'auto');
@@ -479,6 +482,8 @@ function init() {
 
   // Analysis rerun from chat
   on('analysis:rerun', () => runAnalysis());
+  // Session type switched mid-recording (quick-start.js): redo the whole transcript in the new shape
+  on('analysis:rerunFresh', () => runAnalysis({ fresh: true }));
   on('promptAdjuster:reanalyze', () => runAnalysis());
 
   // Toast from other modules
@@ -794,77 +799,24 @@ function init() {
     adoptImport(transcript, type);
   });
 
-  // Prompt Builder complete — apply 3-channel settings and start recording
-  on('promptBuilder:complete', async (config) => {
-    // Save current style to history before builder overwrites it
-    if (config.analysisPrompt) {
-      pushStyleHistory(state.settings.meetingPreset, state.settings.customPrompt, 'builder');
-    }
-    // 1. Analysis prompt
-    if (config.analysisPrompt) {
-      state.settings.customPrompt = config.analysisPrompt;
-      saveSettings({ customPrompt: config.analysisPrompt });
-    }
-    // 2. Chat system prompt override
-    if (config.chatSystemPrompt) {
-      state.settings.chatSystemPrompt = config.chatSystemPrompt;
-      saveSettings({ chatSystemPrompt: config.chatSystemPrompt });
-    }
-    // 3. Meeting context
-    if (config.context) {
-      state.settings.meetingContext = config.context;
-      saveSettings({ meetingContext: config.context });
-    }
-    // 4. Chat presets (suggested questions)
-    if (config.chatPresets?.length) {
-      state.settings.chatPresets = config.chatPresets;
-      saveSettings({ chatPresets: config.chatPresets });
-    }
-    // 5. Memo placeholder hint
-    if (config.memoHint) {
-      const ph = $('#memoPlaceholder');
-      if (ph) ph.textContent = config.memoHint;
-    }
-    // Start recording
-    await startRecording();
-  });
-
-  // Quick preset (launcher card / builder chip → confirm sheet) — same config shape
-  // as the builder, but every channel is applied (also clearing a previous preset's
-  // chat persona/questions) so no earlier style leaks into this session.
-  let sessionScopedContext = null; // { live, base } while a quick-preset subject is in the context
+  // ===== Start with a preset (start screen button / "저장하고 시작" in the AI preset builder) =====
+  // quick-start.js applyPresetConfig writes every channel (prompt, chat persona + chips, context,
+  // memo hint) so no earlier style leaks in. The session gets a provisional "9월 27일 강의"
+  // title; the AI proposes the real one on save (recording.js fetchAndCacheTitles).
   on('session:transition', () => refreshTermVariants());
   on('session:transition', ({ to }) => {
-    if (to !== 'idle' || !sessionScopedContext) return;
-    if (state.settings.meetingContext === sessionScopedContext.live) {
-      state.settings.meetingContext = sessionScopedContext.base;
-    }
-    sessionScopedContext = null;
+    if (to !== 'idle') return;
+    state.provisionalTitle = '';
+    if (state.minutesPromptConfig) state.minutesPromptConfig.docKind = ''; // next session's document follows its type
   });
   on('quickPreset:start', async (config) => {
+    if (!config) return;
     pushStyleHistory(state.settings.meetingPreset, state.settings.customPrompt, 'builder');
-    state.settings.meetingPreset = config.meetingType;
-    state.settings.customPrompt = config.analysisPrompt;
-    state.settings.chatSystemPrompt = config.chatSystemPrompt || '';
-    state.settings.chatPresets = config.chatPresets?.length ? config.chatPresets : null;
-    // The per-session subject goes into the live context only; the persisted
-    // context stays generic so the next "바로 녹음 시작" doesn't inherit a topic.
-    state.settings.meetingContext = config.context || '';
-    state.settings.activeQuickPreset = { id: config.presetId, name: config.name, prompt: config.analysisPrompt };
-    saveSettings({
-      meetingPreset: config.meetingType,
-      customPrompt: config.analysisPrompt,
-      chatSystemPrompt: state.settings.chatSystemPrompt,
-      chatPresets: state.settings.chatPresets,
-      meetingContext: config.baseContext || '',
-      activeQuickPreset: state.settings.activeQuickPreset,
-    });
-    sessionScopedContext = config.context !== (config.baseContext || '')
-      ? { live: config.context, base: config.baseContext || '' } : null;
-    const ph = $('#memoPlaceholder');
-    if (ph && config.memoHint) ph.textContent = config.memoHint;
-    if (state.phase === 'idle' && config.title) state.meetingTitle = config.title;
+    applyPresetConfig(config);
+    if (state.phase === 'idle' && config.title) state.meetingTitle = state.provisionalTitle = config.title;
+    refreshTermVariants();
     await startRecording();
+    updateSessionTypeChip();
     if (state.phase === 'recording') showToast(t('qp.applied', { name: config.name }), 'success');
   });
 
@@ -1468,8 +1420,19 @@ function openMinutesPreview({ highlightBadge = false } = {}) {
     badge.hidden = true;
   }
 
+  syncDocKindSelect();
   updateVersionBadge();
   modal.hidden = false;
+}
+
+// ===== Final document format ("회의록으로 다시 만들기") =====
+/** The document type the next (re)generation produces: the explicit choice, else the session's. */
+function currentDocKind() {
+  return getFinalDocKind(state.settings?.meetingPreset, state.categories, state.minutesPromptConfig?.docKind);
+}
+function syncDocKindSelect() {
+  const sel = $('#minutesDocKind');
+  if (sel) sel.value = currentDocKind();
 }
 
 function openMinutesPreviewWithLoading() {
@@ -1501,7 +1464,7 @@ function openMinutesPreviewWithLoading() {
 
   // Disable toolbar buttons during loading
   const toolbar = modal.querySelector('.minutes-preview-toolbar');
-  if (toolbar) toolbar.querySelectorAll('button').forEach(btn => btn.disabled = true);
+  if (toolbar) toolbar.querySelectorAll('button, select').forEach(btn => btn.disabled = true);
 
   // Hide model badge during loading
   const badge = $('#minutesGeneratedBadge');
@@ -1529,8 +1492,9 @@ function renderMinutesInViewer() {
 
   // Re-enable toolbar buttons
   const toolbar = modal.querySelector('.minutes-preview-toolbar');
-  if (toolbar) toolbar.querySelectorAll('button').forEach(btn => btn.disabled = false);
+  if (toolbar) toolbar.querySelectorAll('button, select').forEach(btn => btn.disabled = false);
 
+  syncDocKindSelect();
   updateVersionBadge();
 }
 
@@ -1593,7 +1557,7 @@ async function startMinutesGeneration() {
     `;
     // Re-enable toolbar
     const toolbar = $('#minutesPreviewModal .minutes-preview-toolbar');
-    if (toolbar) toolbar.querySelectorAll('button').forEach(btn => btn.disabled = false);
+    if (toolbar) toolbar.querySelectorAll('button, select').forEach(btn => btn.disabled = false);
   }
 }
 
@@ -1640,7 +1604,26 @@ function initMinutesPreview() {
     if (existingExport) { existingExport.remove(); }
 
     if (!(await confirmDialog({ message: t('minutes_preview.regen_confirm'), confirmText: t('minutes_preview.regen_title') }))) return;
+    await regenerateInViewer();
+  });
 
+  // ── Format select: remake the document as another type through the same regenerate path ──
+  const kindSelect = $('#minutesDocKind');
+  kindSelect?.addEventListener('change', async () => {
+    const kind = kindSelect.value;
+    const name = kindSelect.selectedOptions[0]?.textContent || kind;
+    if (kind === currentDocKind()) return;
+    if (!(await confirmDialog({ message: t('doc_kind.regen_confirm', { name }), confirmText: t('doc_kind.remake') }))) {
+      syncDocKindSelect();
+      return;
+    }
+    // A custom base prompt belongs to the old type; the new type starts from its own default.
+    state.minutesPromptConfig = { ...state.minutesPromptConfig, docKind: kind, basePromptOverride: '' };
+    refreshTermVariants(); // "회의록" → "강의 노트" in the preview/save headers
+    await regenerateInViewer();
+  });
+
+  async function regenerateInViewer() {
     saveMinutesVersion();
 
     // Show loading skeleton inline in viewer
@@ -1657,7 +1640,7 @@ function initMinutesPreview() {
         <div class="minutes-skeleton-line wide"></div>
       </div>
     `;
-    modal.querySelector('.minutes-preview-toolbar').querySelectorAll('button').forEach(btn => btn.disabled = true);
+    modal.querySelector('.minutes-preview-toolbar').querySelectorAll('button, select').forEach(btn => btn.disabled = true);
 
     try {
       await regenerateMinutes(modelFor('minutes'), '', state.minutesPromptConfig);
@@ -1670,10 +1653,10 @@ function initMinutesPreview() {
           <p style="font-size:12px;color:var(--text-secondary);margin-top:8px;">${err.message}</p>
         </div>
       `;
-      modal.querySelector('.minutes-preview-toolbar').querySelectorAll('button').forEach(btn => btn.disabled = false);
+      modal.querySelector('.minutes-preview-toolbar').querySelectorAll('button, select').forEach(btn => btn.disabled = false);
       showToast(t('toast.final_minutes_fail') + err.message, 'error');
     }
-  });
+  }
 
   // ── Export button ──
   const exportBtn = $('#btnMinutesExport');
@@ -1746,14 +1729,15 @@ function initMinutesPreview() {
     // Fill current values
     const cfg = state.minutesPromptConfig;
     overlay.querySelector('#promptReference').value = cfg.referenceDoc || '';
-    overlay.querySelector('#promptBaseOverride').value = cfg.basePromptOverride || getDefaultMinutesPrompt();
+    const kindDefault = () => getDefaultMinutesPrompt(state.settings?.meetingPreset, state.categories, cfg.docKind);
+    overlay.querySelector('#promptBaseOverride').value = cfg.basePromptOverride || kindDefault();
     overlay.querySelector('#promptInstruction').value = cfg.userInstruction || '';
 
     // Modified indicator for base prompt
     const baseTextarea = overlay.querySelector('#promptBaseOverride');
     const baseHeader = overlay.querySelector('[data-section="base"] > span:first-child');
     const updateModifiedDot = () => {
-      const isModified = baseTextarea.value.trim() !== getDefaultMinutesPrompt().trim();
+      const isModified = baseTextarea.value.trim() !== kindDefault().trim();
       baseHeader.classList.toggle('prompt-modified', isModified);
     };
     updateModifiedDot();
@@ -1763,7 +1747,7 @@ function initMinutesPreview() {
     const resetBtn = overlay.querySelector('#btnResetBasePrompt');
     resetBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      baseTextarea.value = getDefaultMinutesPrompt();
+      baseTextarea.value = kindDefault();
       updateModifiedDot();
     });
 

@@ -1,14 +1,17 @@
-// quick-presets.js - Built-in "Quick Start" session presets (data + pure config builder).
+// quick-presets.js - Built-in session presets (data + pure config builder).
 //
-// Each preset produces the SAME config shape the AI prompt builder generates
-// (prompt-builder.js / prompt-templates.js getJsonSchema):
+// Exactly three built-ins — 강의 / 회의 / 1:1 대화 — plus the user's saved custom
+// presets (storage customTypes). Each preset produces the SAME config shape the AI
+// prompt builder generates (prompt-builder.js / prompt-templates.js getJsonSchema):
 //   { name, description, summary, focusPoints, analysisPrompt, chatSystemPrompt,
 //     chatPresets, memoHint, context }
-// plus { meetingType, title, presetId } so a session can start with one tap and
-// no AI round-trip. The prompt TEXT here is a first pass — structure and
-// sensible defaults matter more than wording (a later pass refines wording).
+// plus { meetingType, title, presetId } so a session starts with one tap and no AI
+// round-trip. `meetingType` is the style id stored as settings.meetingPreset; it also
+// picks the final document (ai.js getFinalDocKind): learning → 강의 노트,
+// minutes → 회의록, conversation → 대화 노트.
 
 import { getTypeDefaultPrompt } from './i18n.js';
+import { state } from './event-bus.js';
 
 // Appended to every preset chat persona: the default chat prompt (chat.js) carries
 // the tool rules, and a custom chatSystemPrompt replaces it wholesale.
@@ -34,9 +37,15 @@ const FOCUS_FOOTER = {
 const SUBJECT_LINE = { ko: '주제', en: 'Topic' };
 
 /**
- * Built-in presets, in launcher order. `analysisPrompt: null` means "use the
- * base meetingType's default prompt" (e.g. the conversation-coach copilot prompt).
- * `meetingType` is one of the built-in style ids (copilot | minutes | learning).
+ * Memo text prefix for a moment the user flagged as important (1:1 pocket mode
+ * "중요 표시"). The 대화 노트 prompt (ai.js) highlights memos that start with it.
+ */
+export const IMPORTANT_MARK = '⭐';
+
+/**
+ * Built-in presets, in chip order. `analysisPrompt: null` = the meetingType's default
+ * live prompt (i18n.js AI_PROMPT_PRESETS: learning = lecture notes, minutes = meeting,
+ * conversation = 1:1 notes).
  */
 export const QUICK_PRESETS = [
   {
@@ -44,494 +53,179 @@ export const QUICK_PRESETS = [
     icon: 'lecture',
     meetingType: 'learning',
     ko: {
-      name: '강의·세미나',
-      description: '심화 강의를 실시간 구조화 노트로',
-      summary: '심화 강의·세미나 — 개념, 정의, 공식, 강조점을 실시간 노트로 정리',
+      name: '강의',
+      description: '핵심 개념 · 질문 추천 · 강의 노트',
+      summary: '심화 강의·세미나 — 개념과 정의, 논증 흐름, 인용 문헌, 강사에게 할 질문을 실시간 노트로',
       subjectPlaceholder: '예: 선형대수 7강 — 고유값 분해',
       focusPoints: [
         '정의와 공식은 기호·조건까지 정확히',
-        '강사가 반복하거나 "중요", "시험"이라고 한 부분 표시',
-        '이해 안 된 채 넘어간 부분은 질문 후보로',
+        '강사가 반복·강조하거나 과제·시험·마감을 말하면 귓속말로',
+        '인용된 논문·인물·용어는 원어와 함께',
+        '가정이나 빈틈은 강사에게 할 질문 후보로',
       ],
-      analysisPrompt: null, // the lecture-notes prompt (i18n AI_PROMPT_PRESETS.learning): 🎯 questions, concepts, reasoning, emphasis, whisper
-      chatSystemPrompt: '당신은 이 강의 내용을 함께 듣고 있는 유능한 조교입니다. 강의 녹취록에 근거해 개념을 쉽게 풀어주고, 공식의 의미와 유도 과정을 설명하고, 선행 지식이 필요한 부분을 짚어주세요. 강의에 없는 내용을 보충할 때는 보충이라고 밝히세요.',
+      analysisPrompt: null,
+      chatSystemPrompt: '당신은 이 강의를 함께 듣고 있는 유능한 조교입니다. 강의 녹취록에 근거해 개념을 쉽게 풀어주고, 강사의 주장과 근거를 정리하고, 인용된 문헌과 용어를 원어와 함께 짚어주세요. 강의에 없는 내용을 보충할 때는 보충이라고 밝히세요.',
       chatPresets: [
-        '방금 설명한 개념 쉽게 다시 설명해줘',
-        '이 부분 예시 들어서 설명해줘',
-        '시험에 나올 만한 포인트 정리해줘',
-        '교수님께 할 만한 좋은 질문 3개 추천해줘',
-        '지금까지 나온 공식 정리하고 각 기호 의미 알려줘',
+        '지금까지 핵심 주장을 3줄로 정리해줘',
+        '방금 나온 용어 쉽게 설명해줘',
+        '강연자에게 할 날카로운 질문 추천해줘',
+        '언급된 논문·자료 목록 뽑아줘',
       ],
       memoHint: '헷갈리는 부분이나 질문을 적어두면 노트와 질문 후보에 반영돼요',
       context: '대학·대학원 수준 심화 강의/세미나. 청중은 학생. 수식은 기호와 조건까지 정확히 적을 것.',
     },
     en: {
-      name: 'Lecture / Seminar',
-      description: 'Advanced lecture into live structured notes',
-      summary: 'Advanced lecture or seminar — live notes of concepts, definitions, formulas and emphasis',
+      name: 'Lecture',
+      description: 'Key concepts · question ideas · lecture notes',
+      summary: 'Advanced lecture or seminar — live notes of concepts, the argument, cited works and questions for the lecturer',
       subjectPlaceholder: 'e.g. Linear Algebra L7 — eigendecomposition',
       focusPoints: [
         'Definitions and formulas exact, with symbols and conditions',
-        'Flag what the lecturer repeated or called important / on the exam',
-        'Turn skipped or unclear steps into question candidates',
+        'Whisper when the lecturer repeats or stresses something, or mentions homework, exams or deadlines',
+        'Cited papers, people and terms with their original names',
+        'Turn assumptions and gaps into questions for the lecturer',
       ],
       analysisPrompt: null,
-      chatSystemPrompt: 'You are a capable teaching assistant attending this lecture. Ground answers in the lecture transcript: explain concepts plainly, unpack formulas and derivations, and point out required background. Label anything not from the lecture as a supplement.',
+      chatSystemPrompt: 'You are a capable teaching assistant attending this lecture. Ground answers in the lecture transcript: explain concepts plainly, lay out the lecturer\'s claims and evidence, and point out cited works and terms with their original names. Label anything not from the lecture as a supplement.',
       chatPresets: [
-        'Re-explain the concept just covered in simple terms',
-        'Give me an example for this part',
-        'What here is likely to be on the exam?',
-        'Suggest 3 good questions to ask the lecturer',
-        'List the formulas so far and what each symbol means',
+        'Summarize the key claims so far in 3 lines',
+        'Explain the term that just came up in simple words',
+        'Suggest a sharp question for the speaker',
+        'List the papers and sources mentioned',
       ],
       memoHint: 'Jot down confusing parts or questions — they feed the notes and question list',
       context: 'Advanced university/graduate lecture or seminar; the listener is a student. Keep formulas exact, with symbols and conditions.',
     },
   },
   {
-    id: 'one_on_one',
-    icon: 'users',
-    meetingType: 'minutes',
-    ko: {
-      name: '1:1 미팅',
-      description: '결정·할 일·후속 조치만 한눈에',
-      summary: '1:1 미팅 — 결정 사항, 담당자별 할 일, 후속 조치 추적',
-      subjectPlaceholder: '예: 김팀장님과 주간 1:1',
-      focusPoints: [
-        '할 일은 담당자와 기한까지',
-        '합의한 것과 아직 열린 것 구분',
-        '다음 1:1까지 확인할 것',
-      ],
-      analysisPrompt: `당신은 1:1 미팅을 조용히 기록하는 비서입니다. 사용자는 대화에 집중하고 있어 화면을 가끔만 봅니다 — 짧고 스캔하기 쉽게 쓰세요. 한국어 마크다운으로 응답하세요.
-
-## ✅ 결정 사항
-- 결정 내용 — 조건/근거 (한 줄)
-아직 없으면 생략.
-
-## 📌 할 일
-- **[담당자]** 할 일 — **기한** (언급된 경우. 담당자가 불분명하면 "[미정]")
-
-## ⏳ 열린 이슈
-합의되지 않았거나 "다음에 얘기하자"로 넘어간 것. 없으면 생략.
-
-## 🔁 후속 조치
-다음 1:1 전에 확인하거나 공유할 것. 없으면 생략.
-
-## 🔔 귓속말
-지금 놓치면 안 되는 것 0~2개 (예: "기한을 아직 안 정함", "앞의 합의와 다름"). 각 40자 이내. 없으면 이 섹션 자체를 생략.
-
-규칙:
-- 항목당 한 줄. 문단 금지
-- 누적형으로 작성: 이전 내용을 보존하고 갱신
-- 이름, 날짜, 수치는 그대로 기록. 화자를 단정하지 말 것
-- 중요: 모든 분석 결과를 반드시 한국어로 작성하세요.`,
-      chatSystemPrompt: '당신은 1:1 미팅을 함께 듣는 꼼꼼한 비서입니다. 합의 사항과 할 일을 정확히 정리하고, 빠진 담당자·기한을 짚어주세요.',
-      chatPresets: [
-        '지금까지 정한 할 일 담당자별로 정리해줘',
-        '아직 결론 안 난 것만 알려줘',
-        '미팅 끝나고 보낼 요약 메시지 써줘',
-      ],
-      memoHint: '꼭 짚고 싶은 안건을 적어두면 다뤘는지 확인해줘요',
-      context: '1:1 미팅. 결정 사항, 담당자별 할 일(기한 포함), 열린 이슈, 후속 조치 중심. 최종 정리는 짧은 요약 + 할 일 표.',
-    },
-    en: {
-      name: '1:1 Meeting',
-      description: 'Decisions, to-dos and follow-ups at a glance',
-      summary: '1:1 meeting — decisions, action items by owner, follow-ups',
-      subjectPlaceholder: 'e.g. Weekly 1:1 with my manager',
-      focusPoints: [
-        'Action items with owner and due date',
-        'Separate what was agreed from what is still open',
-        'What to check before the next 1:1',
-      ],
-      analysisPrompt: `You are a quiet note-taker in a 1:1 meeting. The user is focused on the conversation and only glances at the screen — keep it short and scannable. Respond in English using Markdown.
-
-## ✅ Decisions
-- Decision — condition/rationale (one line)
-Omit if none yet.
-
-## 📌 Action Items
-- **[Owner]** Task — **Due** (if mentioned; use "[TBD]" when the owner is unclear)
-
-## ⏳ Open Issues
-Not agreed yet, or deferred with "let's talk later". Omit if none.
-
-## 🔁 Follow-ups
-Things to check or share before the next 1:1. Omit if none.
-
-## 🔔 Whisper
-0-2 things the user must not miss right now (e.g. "no due date set yet", "contradicts earlier agreement"). Under 60 characters each. Omit this section entirely if none.
-
-Rules:
-- One line per item. No paragraphs
-- Write CUMULATIVELY: keep and update previous content
-- Record names, dates and numbers exactly. Do not assert who said what
-- CRITICAL: All output MUST be in English.`,
-      chatSystemPrompt: 'You are a meticulous assistant listening to this 1:1. Organize agreements and action items precisely and point out missing owners or due dates.',
-      chatPresets: [
-        'List the action items so far by owner',
-        'What is still unresolved?',
-        'Draft a recap message to send after the meeting',
-      ],
-      memoHint: 'Note the topics you must raise — I will check they get covered',
-      context: '1:1 meeting. Focus on decisions, action items by owner (with due dates), open issues and follow-ups. Final summary: short recap + action-item table.',
-    },
-  },
-  {
-    id: 'work',
+    id: 'meeting',
     icon: 'briefcase',
     meetingType: 'minutes',
     ko: {
-      name: '업무 미팅',
-      description: '안건별 논의·결정·액션 아이템',
-      summary: '업무 미팅 — 안건별 논의, 결정, 액션 아이템, 리스크',
+      name: '회의',
+      description: '결정 · 할 일 · 회의록',
+      summary: '회의 — 결정된 것과 열린 쟁점, 담당자·기한이 있는 할 일, 숫자·약속, 반대 의견과 리스크',
       subjectPlaceholder: '예: 3분기 로드맵 회의',
       focusPoints: [
-        '안건별 결론과 미결 사항',
-        '액션 아이템은 담당자·기한까지',
-        '일정·예산·리스크 관련 발언',
+        '결정된 것과 아직 열린 쟁점을 구분',
+        '할 일은 담당자와 기한까지',
+        '숫자·날짜·약속은 들린 그대로',
+        '반대 의견과 리스크',
       ],
-      analysisPrompt: `당신은 업무 회의의 서기이자 참관자입니다. 한국어 마크다운으로 응답하세요.
-
-## 요약
-지금까지 회의를 2~3문장으로.
-
-## 📋 안건별 논의
-- **안건**: 핵심 논점, 제시된 수치/조건 — 상태(✅ 확정 / ⏳ 미정 / ⚠️ 의견 충돌)
-
-## ✅ 결정 사항
-- 결정 — 조건/근거. 없으면 생략.
-
-## 📌 액션 아이템
-- **[담당자]** 할 일 — **기한** (담당자가 불분명하면 "[미정]")
-
-## ⚠️ 리스크 · 빠진 것
-일정/예산/의존성 리스크, 회의 목적 대비 아직 안 다룬 안건. 없으면 생략.
-
-## 🎯 지금 짚어볼 말
-결정이 모호하거나 담당·기한이 빠졌을 때 사용자가 바로 말할 수 있는 문장 0~2개. 없으면 생략.
-
-규칙:
-- 누적형으로 작성: 이전 내용을 보존하면서 새 논의를 추가
-- 수치, 날짜, 이름, 기술 용어는 그대로. "~에 대해 논의함" 같은 추상적 요약 금지
-- 화자를 단정하지 말 것
-- 중요: 모든 분석 결과를 반드시 한국어로 작성하세요.`,
-      chatSystemPrompt: '당신은 이 회의를 함께 듣는 유능한 동료입니다. 안건 추적, 결정/미결 정리, 액션 아이템과 리스크 확인을 도와주세요.',
+      analysisPrompt: null,
+      chatSystemPrompt: '당신은 이 회의를 함께 듣는 꼼꼼한 동료입니다. 결정 사항과 미결 쟁점을 구분하고, 담당자·기한이 빠진 할 일과 리스크를 짚어주세요.',
       chatPresets: [
-        '지금까지 결정된 것만 정리해줘',
-        '담당자나 기한이 빠진 할 일 있어?',
-        '회의록 초안 만들어줘',
+        '지금까지 결정된 게 뭐야?',
+        '내가 맡은 일만 정리해줘',
+        '아직 합의 안 된 쟁점은?',
+        '지금 확인해야 할 질문 추천해줘',
       ],
       memoHint: '오늘 꼭 결론 내야 할 안건을 적어두세요',
-      context: '팀/업무 회의. 안건별 결론, 결정 사항, 액션 아이템(담당자·기한), 리스크 중심.',
+      context: '회의. 결정 사항, 미결 쟁점, 액션 아이템(담당자·기한), 숫자·날짜·약속, 반대 의견과 리스크 중심.',
     },
     en: {
-      name: 'Work Meeting',
-      description: 'Per-topic discussion, decisions, action items',
-      summary: 'Work meeting — per-topic discussion, decisions, action items, risks',
+      name: 'Meeting',
+      description: 'Decisions · to-dos · minutes',
+      summary: 'Meeting — decided vs. open issues, action items with owner and due date, numbers and commitments, objections and risks',
       subjectPlaceholder: 'e.g. Q3 roadmap review',
       focusPoints: [
-        'Conclusion vs. still-open per agenda item',
+        'Separate what was decided from what is still open',
         'Action items with owner and due date',
-        'Anything said about schedule, budget or risk',
+        'Numbers, dates and commitments exactly as heard',
+        'Objections and risks',
       ],
-      analysisPrompt: `You are the scribe and observer of a work meeting. Respond in English using Markdown.
-
-## Summary
-The meeting so far in 2-3 sentences.
-
-## 📋 By Agenda Item
-- **Item**: key points, figures/conditions — status (✅ decided / ⏳ open / ⚠️ disagreement)
-
-## ✅ Decisions
-- Decision — condition/rationale. Omit if none.
-
-## 📌 Action Items
-- **[Owner]** Task — **Due** (use "[TBD]" when the owner is unclear)
-
-## ⚠️ Risks · Gaps
-Schedule/budget/dependency risks and agenda items not yet covered. Omit if none.
-
-## 🎯 Worth Raising Now
-0-2 sentences the user could say right away when a decision is vague or an owner/due date is missing. Omit if none.
-
-Rules:
-- Write CUMULATIVELY: keep previous content and add new discussion
-- Keep numbers, dates, names and technical terms exact; no vague "X was discussed"
-- Do not assert who said what
-- CRITICAL: All output MUST be in English.`,
-      chatSystemPrompt: 'You are a capable colleague listening to this meeting. Help track agenda items, decided vs. open points, action items and risks.',
+      analysisPrompt: null,
+      chatSystemPrompt: 'You are a meticulous colleague listening to this meeting. Separate decisions from open issues and point out action items missing an owner or due date, and any risks.',
       chatPresets: [
-        'Summarize only what has been decided',
-        'Any action items missing an owner or due date?',
-        'Draft the meeting minutes',
+        'What has been decided so far?',
+        'List only the tasks assigned to me',
+        'Which issues are still unresolved?',
+        'Suggest questions I should confirm now',
       ],
       memoHint: 'Note the agenda items that must be settled today',
-      context: 'Team/work meeting. Focus on per-topic conclusions, decisions, action items (owner and due date) and risks.',
+      context: 'Meeting. Focus on decisions, open issues, action items (owner and due date), numbers/dates/commitments, objections and risks.',
     },
   },
   {
-    id: 'consult',
-    icon: 'message',
-    meetingType: 'copilot',
+    id: 'one_on_one',
+    icon: 'users',
+    meetingType: 'conversation',
     ko: {
-      name: '상담·컨설팅',
-      description: '지금 할 말과 빠진 질문 코칭',
-      summary: '상담/컨설팅 — 상대의 요구와 우려를 잡고, 지금 할 말을 추천',
-      subjectPlaceholder: '예: A사 도입 상담',
-      focusPoints: [
-        '상대의 핵심 요구와 우려 사항',
-        '약속한 것(일정·범위·가격)',
-        '아직 확인 안 한 조건',
-      ],
-      analysisPrompt: null, // conversation-coach copilot prompt
-      chatSystemPrompt: '당신은 이 상담을 함께 듣는 노련한 컨설턴트 동료입니다. 상대의 요구와 우려를 정리하고, 지금 던질 질문과 답변 방향을 제안하세요.',
-      chatPresets: [
-        '상대가 진짜 원하는 게 뭐인 것 같아?',
-        '지금 물어봐야 할 질문 추천해줘',
-        '지금까지 약속한 것 정리해줘',
-      ],
-      memoHint: '꼭 확인할 조건이나 질문을 적어두면 빠졌을 때 알려줘요',
-      context: '상담/컨설팅. 상대방의 요구·우려·예산·일정을 파악하고 약속 사항을 추적. 사용자는 상담을 이끄는 쪽.',
-    },
-    en: {
-      name: 'Consultation',
-      description: 'Coaching on what to say and what to ask',
-      summary: 'Consultation — catch needs and concerns, suggest what to say now',
-      subjectPlaceholder: 'e.g. Onboarding call with Acme',
-      focusPoints: [
-        'Their core needs and concerns',
-        'Commitments made (timeline, scope, price)',
-        'Conditions not yet confirmed',
-      ],
+      name: '1:1 대화',
+      description: '녹음만 · 끝나고 대화 노트',
+      summary: '1:1 대화 — 지금은 녹음만, 끝나면 상대의 요청·약속·기억할 맥락을 대화 노트로',
+      subjectPlaceholder: '예: 김팀장님과 주간 1:1',
+      focusPoints: [],
       analysisPrompt: null,
-      chatSystemPrompt: 'You are a seasoned consultant colleague listening to this session. Summarize their needs and concerns and suggest questions to ask and how to answer.',
+      chatSystemPrompt: '당신은 이 1:1 대화를 함께 들은 꼼꼼한 비서입니다. 상대의 요청과 우려, 서로 약속한 것, 다음에 기억할 맥락을 녹취록에 근거해 정확히 정리하세요. 화자 구분이 없으니 누가 한 말인지 불확실하면 그렇다고 밝히세요.',
       chatPresets: [
-        'What do they really want?',
-        'Suggest questions I should ask now',
-        'List what we have committed to so far',
+        '상대가 나한테 요청한 게 뭐였지?',
+        '내가 약속한 것만 정리해줘',
+        '다음에 만날 때 기억할 것',
+        '후속 메시지 초안 써줘',
       ],
-      memoHint: 'Note conditions or questions to confirm — I will flag any that get missed',
-      context: 'Consultation. Understand the other side\'s needs, concerns, budget and timeline, and track commitments. The user leads the session.',
-    },
-  },
-  {
-    id: 'practice',
-    icon: 'mic',
-    meetingType: 'copilot',
-    ko: {
-      name: '발표·면접 연습',
-      description: '말하기 피드백과 예상 질문',
-      summary: '발표/면접 연습 — 전달력, 논리, 예상 질문 피드백',
-      subjectPlaceholder: '예: 백엔드 개발자 1차 면접',
-      focusPoints: [
-        '핵심 메시지가 분명한지',
-        '군더더기 말·반복 표현',
-        '나올 만한 꼬리 질문',
-      ],
-      analysisPrompt: `당신은 발표/면접 연습을 듣는 코치입니다. 녹취록의 화자는 주로 연습하는 사용자입니다. 한국어 마크다운으로 응답하세요.
-
-## 🎯 지금 고칠 한 가지
-가장 효과가 큰 개선점 1개를 바로 적용할 수 있는 문장으로 (예: "결론을 먼저 말하고 근거 두 개로 받치세요").
-
-## 👍 잘된 점
-구체적 근거와 함께 1~3개.
-
-## 🛠 개선 포인트
-- 구조/논리: 결론이 흐리거나 논리 비약이 있는 곳
-- 전달: 군더더기 말("음", "약간", "그니까"), 반복, 너무 긴 문장 — 실제 예시 인용
-- 내용: 근거·수치·사례가 부족한 곳
-각 항목에 "이렇게 바꿔보세요" 한 줄 제안.
-
-## ❓ 예상 질문
-청중/면접관이 물어볼 만한 꼬리 질문 2~3개와 답변 방향 한 줄.
-
-규칙:
-- 누적형: 이미 준 피드백은 반복하지 말고, 개선됐으면 ✅ 표시
-- 실제 발언을 근거로. 일반론 금지
-- 중요: 모든 분석 결과를 반드시 한국어로 작성하세요.`,
-      chatSystemPrompt: '당신은 발표·면접 코치입니다. 사용자의 답변을 더 명확하고 설득력 있게 다듬고, 예상 질문과 모범 답변 방향을 제시하세요.',
-      chatPresets: [
-        '방금 답변 더 좋게 다듬어줘',
-        '면접관이 물어볼 꼬리 질문 뽑아줘',
-        '내 말버릇 고칠 점 알려줘',
-      ],
-      memoHint: '강조하고 싶은 메시지나 연습 목표를 적어두세요',
-      context: '발표/면접 연습. 녹취록의 주 화자는 연습 중인 사용자. 전달력, 논리 구조, 예상 질문 중심 피드백.',
+      memoHint: '기억해둘 것을 적어두면 대화 노트에 반영돼요',
+      context: '1:1 대화. 상대의 요청과 우려, 서로의 약속(나/상대), 다음에 기억할 맥락 중심.',
     },
     en: {
-      name: 'Presentation / Interview',
-      description: 'Delivery feedback and likely questions',
-      summary: 'Presentation or interview practice — delivery, logic and likely-question feedback',
-      subjectPlaceholder: 'e.g. Backend engineer first-round interview',
-      focusPoints: [
-        'Is the key message clear?',
-        'Filler words and repetition',
-        'Likely follow-up questions',
-      ],
-      analysisPrompt: `You are a coach listening to a presentation or interview rehearsal. The main speaker in the transcript is the user practicing. Respond in English using Markdown.
-
-## 🎯 Fix This Next
-The single highest-impact improvement, phrased so it can be applied right away (e.g. "Lead with the conclusion, then back it with two reasons").
-
-## 👍 What Worked
-1-3 items with concrete evidence.
-
-## 🛠 Improvements
-- Structure/logic: unclear conclusions or logical jumps
-- Delivery: filler words, repetition, overlong sentences — quote real examples
-- Content: missing evidence, numbers or examples
-Add a one-line "try this instead" for each.
-
-## ❓ Likely Questions
-2-3 follow-up questions the audience/interviewer may ask, each with a one-line answer direction.
-
-Rules:
-- Cumulative: do not repeat feedback already given; mark ✅ when improved
-- Ground everything in what was actually said. No generic advice
-- CRITICAL: All output MUST be in English.`,
-      chatSystemPrompt: 'You are a presentation and interview coach. Sharpen the user\'s answers to be clearer and more persuasive, and suggest likely questions with strong answer directions.',
-      chatPresets: [
-        'Polish the answer I just gave',
-        'What follow-up questions will they ask?',
-        'Which speaking habits should I fix?',
-      ],
-      memoHint: 'Note the message you want to land or your practice goal',
-      context: 'Presentation/interview rehearsal. The main speaker is the user practicing. Feedback on delivery, logical structure and likely questions.',
-    },
-  },
-  {
-    id: 'brainstorm',
-    icon: 'bulb',
-    meetingType: 'copilot',
-    ko: {
-      name: '브레인스토밍',
-      description: '아이디어 수집·묶기·다음 단계',
-      summary: '브레인스토밍 — 아이디어를 빠짐없이 모으고 묶어서 다음 단계로',
-      subjectPlaceholder: '예: 신규 기능 아이디어 회의',
-      focusPoints: [
-        '나온 아이디어 빠짐없이',
-        '비슷한 아이디어 묶기',
-        '아직 안 본 관점',
-      ],
-      analysisPrompt: `당신은 브레인스토밍 퍼실리테이터입니다. 한국어 마크다운으로 응답하세요.
-
-## 💡 아이디어 보드
-주제별로 묶어서 나온 아이디어를 빠짐없이:
-- **묶음 이름**
-  - 아이디어 — 한 줄 설명 (실현 가능성: 높음/중간/낮음)
-
-## 🔗 연결 · 조합
-서로 결합하면 더 좋아지는 아이디어 쌍 1~2개. 없으면 생략.
-
-## 🧭 아직 안 본 관점
-사용자, 비용, 반대 입장, 다른 업계 사례 등 빠진 시각에서 나온 질문 1~3개 (바로 말할 수 있는 문장으로).
-
-## ⏭ 다음 단계
-유망한 아이디어 상위 2~3개와 검증 방법 한 줄. 충분한 아이디어가 나오기 전에는 생략.
-
-규칙:
-- 누적형: 이전 아이디어를 지우지 말고 추가/재분류
-- 평가는 가볍게 — 아이디어를 죽이는 비판 금지
-- 중요: 모든 분석 결과를 반드시 한국어로 작성하세요.`,
-      chatSystemPrompt: '당신은 창의적인 퍼실리테이터입니다. 아이디어를 발전시키고, 새로운 관점과 조합을 제안하고, 유망한 것을 추려주세요.',
-      chatPresets: [
-        '지금까지 나온 아이디어 묶어서 정리해줘',
-        '완전히 다른 방향 아이디어 5개 더 줘',
-        '가장 유망한 3개 골라서 이유 알려줘',
-      ],
-      memoHint: '떠오른 아이디어를 바로 적어두면 보드에 합쳐져요',
-      context: '브레인스토밍. 아이디어를 빠짐없이 수집하고 주제별로 묶은 뒤, 유망한 것과 다음 단계를 정리.',
-    },
-    en: {
-      name: 'Brainstorming',
-      description: 'Collect, cluster, pick next steps',
-      summary: 'Brainstorming — capture every idea, cluster them, pick next steps',
-      subjectPlaceholder: 'e.g. New feature ideas',
-      focusPoints: [
-        'Capture every idea',
-        'Group similar ideas',
-        'Perspectives not yet explored',
-      ],
-      analysisPrompt: `You are a brainstorming facilitator. Respond in English using Markdown.
-
-## 💡 Idea Board
-Every idea so far, grouped by theme:
-- **Theme**
-  - Idea — one-line description (feasibility: High/Medium/Low)
-
-## 🔗 Combinations
-1-2 idea pairs that get stronger together. Omit if none.
-
-## 🧭 Unexplored Angles
-1-3 questions from missing perspectives (users, cost, the opposing view, other industries), phrased so they can be said out loud.
-
-## ⏭ Next Steps
-Top 2-3 promising ideas with a one-line way to validate each. Omit until enough ideas are on the board.
-
-Rules:
-- Cumulative: never drop earlier ideas; add and re-group
-- Keep evaluation light — no idea-killing criticism
-- CRITICAL: All output MUST be in English.`,
-      chatSystemPrompt: 'You are a creative facilitator. Develop ideas, suggest new angles and combinations, and help narrow down the promising ones.',
-      chatPresets: [
-        'Group the ideas so far',
-        'Give me 5 ideas in a completely different direction',
-        'Pick the 3 most promising and say why',
-      ],
-      memoHint: 'Drop ideas here as they come — they merge into the board',
-      context: 'Brainstorming. Capture every idea, group by theme, then surface the promising ones and next steps.',
-    },
-  },
-  {
-    id: 'study',
-    icon: 'book',
-    meetingType: 'learning',
-    ko: {
-      name: '배움·멘토링',
-      description: '조언과 배운 점을 가볍게 정리',
-      summary: '멘토링/스터디/강연 — 핵심 조언과 배운 점, 적용할 것 정리',
-      subjectPlaceholder: '예: 시니어 개발자 멘토링',
-      focusPoints: [
-        '핵심 조언과 그 이유',
-        '추천받은 자료·도구',
-        '내가 바로 적용할 것',
-      ],
-      analysisPrompt: null, // learning-notes prompt
-      chatSystemPrompt: '당신은 이 대화를 함께 듣는 학습 파트너입니다. 핵심 조언과 배운 점을 정리하고, 내 상황에 적용하는 방법을 제안하세요.',
-      chatPresets: [
-        '지금까지 핵심 조언 3줄로 요약해줘',
-        '추천받은 자료나 도구 목록 뽑아줘',
-        '멘토에게 더 물어볼 질문 추천해줘',
-      ],
-      memoHint: '내 상황에 적용해볼 것을 적어두세요',
-      context: '멘토링/스터디/강연. 핵심 조언과 근거, 추천 자료, 바로 적용할 점 중심.',
-    },
-    en: {
-      name: 'Learning / Mentoring',
-      description: 'Advice and takeaways, lightly organized',
-      summary: 'Mentoring, study group or talk — key advice, takeaways and what to apply',
-      subjectPlaceholder: 'e.g. Mentoring with a senior engineer',
-      focusPoints: [
-        'Key advice and the reasoning behind it',
-        'Recommended resources and tools',
-        'What I can apply right away',
-      ],
+      name: '1:1 Conversation',
+      description: 'Just record · conversation notes after',
+      summary: '1:1 conversation — record now; afterwards, their requests, commitments and context to remember as conversation notes',
+      subjectPlaceholder: 'e.g. Weekly 1:1 with my manager',
+      focusPoints: [],
       analysisPrompt: null,
-      chatSystemPrompt: 'You are a learning partner listening to this conversation. Summarize the key advice and takeaways and suggest how to apply them to my situation.',
+      chatSystemPrompt: 'You are a meticulous assistant who listened to this 1:1 conversation. Using the transcript, accurately organize the other person\'s requests and concerns, what each side committed to, and context worth remembering. There is no speaker attribution, so say so when it is unclear who said something.',
       chatPresets: [
-        'Summarize the key advice in 3 lines',
-        'List the resources or tools recommended',
-        'Suggest follow-up questions for the mentor',
+        'What did they ask me to do?',
+        'List only what I committed to',
+        'What should I remember next time we meet?',
+        'Draft a follow-up message',
       ],
-      memoHint: 'Note what you want to apply to your own situation',
-      context: 'Mentoring, study group or talk. Focus on key advice and reasoning, recommended resources, and immediate takeaways.',
+      memoHint: 'Note anything to remember — it goes into the conversation notes',
+      context: '1:1 conversation. Focus on their requests and concerns, commitments on each side (me / them), and context to remember.',
     },
   },
 ];
 
+/** Removed built-ins → the preset that replaces them (stored ids from older versions). */
+const LEGACY_PRESET_IDS = {
+  work: 'meeting',
+  brainstorm: 'meeting',
+  practice: 'meeting',
+  consult: 'one_on_one',
+  study: 'one_on_one', // 배움·멘토링: a mentoring talk is a 1:1 conversation
+};
+
+/** Built-in style ids (settings.meetingPreset) → the preset that owns them. */
+const MEETING_TYPE_PRESET = {
+  learning: 'lecture',
+  minutes: 'meeting',
+  conversation: 'one_on_one',
+  copilot: 'meeting',
+};
+
+export const DEFAULT_PRESET_ID = 'lecture';
+
+/** Map an old or current preset id to a current one (custom_* ids pass through). */
+export function migratePresetId(id) {
+  if (!id) return null;
+  if (QUICK_PRESETS.some(p => p.id === id)) return id;
+  if (LEGACY_PRESET_IDS[id]) return LEGACY_PRESET_IDS[id];
+  if (MEETING_TYPE_PRESET[id]) return MEETING_TYPE_PRESET[id];
+  if (String(id).startsWith('custom_')) return id;
+  return null;
+}
+
+/** Preset id that owns a meetingPreset style id (custom_* → itself). */
+export function presetIdForMeetingType(meetingType) {
+  if (!meetingType) return null;
+  if (String(meetingType).startsWith('custom_')) return meetingType;
+  return MEETING_TYPE_PRESET[meetingType] || null;
+}
+
 export function getQuickPreset(id) {
-  return QUICK_PRESETS.find(p => p.id === id) || null;
+  const mid = migratePresetId(id);
+  return QUICK_PRESETS.find(p => p.id === mid) || null;
 }
 
 /** Localized view of a built-in preset (falls back to English). */
@@ -565,7 +259,7 @@ function cleanLines(list) {
 }
 
 /**
- * Build the session config for a (localized) preset plus the user's optional edits.
+ * Build the session config for a (localized) preset plus optional edits.
  * Pure: no DOM, no storage. `edits` = { subject?, focusPoints?, chatPresets? }.
  * Returns the prompt-builder config shape plus:
  *   meetingType  - style id to store as settings.meetingPreset
@@ -606,4 +300,41 @@ export function buildQuickPresetConfig(preset, lang, edits = {}) {
     meetingType: preset.meetingType,
     title: subject,
   };
+}
+
+/**
+ * Provisional session title: date + preset name ("9월 27일 강의" / "Lecture · Sep 27").
+ * The AI proposes the real title when the session is saved.
+ */
+export function provisionalTitle(name, date = new Date(), lang = 'ko') {
+  const d = date instanceof Date ? date : new Date(date);
+  if (lang === 'ko') return `${d.getMonth() + 1}월 ${d.getDate()}일 ${name}`;
+  const day = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  return `${name} · ${day}`;
+}
+
+/**
+ * Id of the preset the current session runs with: a built-in id ('lecture' | 'meeting' |
+ * 'one_on_one') or a custom_* id; null when no preset applies (e.g. a legacy style).
+ * Source of truth is settings.meetingPreset (what the analysis and final document use),
+ * so it follows the in-recording type switch.
+ */
+export function getActivePresetId() {
+  const s = state.settings || {};
+  const fromType = presetIdForMeetingType(s.meetingPreset);
+  if (fromType && s.meetingPreset !== 'copilot') return fromType;
+  return migratePresetId(s.activeQuickPreset?.id) || fromType;
+}
+
+/**
+ * Type of the current session for feature switches (other modules call this):
+ *   'lecture' | 'meeting' | 'one_on_one' | 'custom' | null
+ * e.g. getActivePresetType() === 'one_on_one' → record-only (no live analysis, pocket mode).
+ * 'sessionType:change' is emitted ({ presetId, type }) when it changes mid-session.
+ */
+export function getActivePresetType() {
+  const id = getActivePresetId();
+  if (!id) return null;
+  if (String(id).startsWith('custom_')) return 'custom';
+  return id;
 }
