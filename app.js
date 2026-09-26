@@ -56,6 +56,9 @@ import { initAnalytics } from './analytics.js';
 import { CATEGORY_I18N_KEYS } from './usage-limiter.js';
 import { initStatusPanel } from './status-panel.js';
 import { initDialogA11y } from './ui/dialog-a11y.js';
+// 1:1 pocket mode + 자료 붙이기
+import { initPocketMode } from './pocket-mode.js';
+import { initSessionMaterials } from './session-materials.js';
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -110,6 +113,9 @@ function init() {
   initStyleHistory();
   initAnalysisStyleModal();
   initImportTranscript();
+  // 1:1 pocket mode overlay + chat 자료 붙이기 (materials)
+  initPocketMode();
+  initSessionMaterials();
 
   // Usage limiter 경고/소진 토스트
   on('usage:warning', ({ category, usage }) => {

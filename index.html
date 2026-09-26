@@ -265,6 +265,8 @@
         </div>
       </div>
       <div class="chat-input-wrap">
+        <!-- 자료 붙이기: attached material chips (session-materials.js) -->
+        <div class="mat-chips" id="materialChips" hidden></div>
         <div class="chat-input-row">
           <textarea id="chatInput" rows="1" data-i18n-placeholder="chat.placeholder" placeholder="Ask AI about this meeting..."></textarea>
           <button class="btn btn-primary" id="btnChatSend" data-i18n="chat.send">Send</button>
@@ -274,6 +276,11 @@
             <svg class="icon-16" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
             <input type="file" id="chatFileInput" class="a11y-visually-hidden" data-i18n-aria="a11y.attach_file" aria-label="Attach file" accept=".txt,.md,.csv,.json,.js,.ts,.py,.html,.css,.xml,.log,.yaml,.yml,.toml,.ini,.cfg,.env,.sh,.bat">
           </label>
+          <!-- 자료 붙이기 (session-materials.js) -->
+          <button type="button" class="btn btn-xs mat-paste-btn" id="btnPasteMaterial" data-i18n-title="materials.button_title" title="Paste a syllabus, agenda or slide text">
+            <svg class="icon-14" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg>
+            <span data-i18n="materials.button">Paste material</span>
+          </button>
         </div>
       </div>
     </section>

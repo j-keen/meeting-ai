@@ -25,6 +25,7 @@ import { t } from './i18n.js';
 import { startAudioRecording, stopAudioRecording } from './audio-recorder.js';
 import { loadChatHistory } from './chat.js';
 import * as wakeLock from './wake-lock.js';
+import { noteSpeechActivity, attachStreamLevel } from './mic-level.js';
 import { startKeepAlive, stopKeepAlive, isMobileLike } from './background-keepalive.js';
 
 const $ = (sel) => document.querySelector(sel);
@@ -150,6 +151,7 @@ export function buildSttCallbacks({ withStream }) {
           startAudioRecording(state.meetingId, stream);
           state._audioRecordingActive = true;
           state._audioRecorded = true; // survives pause: end-meeting audio download / hasAudio
+          attachStreamLevel(stream); // pocket-mode meter on the recorder's stream (no second mic)
           syncSessionUI();
         } catch (err) {
           // Audio capture is optional; never let it block transcription.
@@ -160,9 +162,10 @@ export function buildSttCallbacks({ withStream }) {
         stream.getTracks().forEach(tr => tr.stop());
       }
     },
-    onInterim: (text) => showInterim(text),
+    onInterim: (text) => { noteSpeechActivity(); showInterim(text); },
     onFinal: (text) => {
       sttRecoverAttempts = 0;
+      noteSpeechActivity();
       const line = { id: generateId(), text, timestamp: Date.now(), bookmarked: false };
       state.transcript.push(line);
       addTranscriptLine(line);
@@ -418,6 +421,7 @@ export function adoptDraft(draft, source) {
   state.starRating = draft.starRating || 3;
   state.categories = draft.categories || [];
   state.participants = draft.participants || [];
+  state.attachedMaterials = draft.attachedMaterials || [];
   if (draft.settings) {
     if (draft.settings.meetingPreset) state.settings.meetingPreset = draft.settings.meetingPreset;
     if (draft.settings.meetingContext) state.settings.meetingContext = draft.settings.meetingContext;
@@ -471,6 +475,7 @@ export function loadMeeting(meeting) {
   state.categories = meeting.categories || [];
   state.participants = meeting.participants || [];
   state.analysisContext = meeting.analysisContext || '';
+  state.attachedMaterials = meeting.attachedMaterials || [];
   state.loadedMeetingId = meeting.id;
   state.loadedMeetingOriginal = JSON.parse(JSON.stringify(meeting));
   state.source = 'loaded';
@@ -531,6 +536,7 @@ export function reset() {
   state.userInsights = [];
   state.tags = [];
   state.analysisContext = '';
+  state.attachedMaterials = [];
   state.analysisCorrections = [];
   state.aiTitleCached = null;
   state.aiMetadataCached = null;

@@ -758,6 +758,24 @@ const DETAIL_INSTRUCTION = {
   },
 };
 
+// ─── 중요 표시 (pocket-mode markers) → final document ────────────────────────
+const IMPORTANT_MARKS = {
+  ko: {
+    head: '[중요 표시 — 사용자가 대화 중 "중요"라고 표시한 시각]',
+    rule: '규칙: 각 시각 직전~직후(약 1분)의 대화가 사용자가 중요하다고 표시한 부분입니다. 문서에서 그 내용을 "⭐ "로 시작하게 표시해 강조하고, 요약·요청·약속·기억할 맥락에 우선 반영하세요. 해당 시각 근처에 대화가 없으면 무시하세요.',
+  },
+  en: {
+    head: '[Important marks — times the user marked as "important" during the conversation]',
+    rule: 'Rule: the conversation just before and after each time (about a minute) is what the user marked as important. Start those points with "⭐ " in the document and prioritize them in the summary, requests, commitments and context to remember. Ignore a mark with no conversation near it.',
+  },
+};
+
+/** Prompt block listing 중요 표시 markers (memos with `important: true`). Pure. */
+export function importantMarksBlock(marks, lang = 'ko') {
+  const M = IMPORTANT_MARKS[lang === 'ko' ? 'ko' : 'en'];
+  return [M.head, ...marks.map(m => `- ⭐ ${fmtTime(m.timestamp)}`), M.rule].join('\n');
+}
+
 export async function generateFinalMinutes({
   transcript,
   analysisHistory = [],
@@ -835,10 +853,14 @@ export async function generateFinalMinutes({
 
   if (userProfile) parts.push('', `[${L.profile}]`, userProfile);
 
-  if (memos && memos.length > 0) {
+  // 중요 표시 markers (pocket mode taps) get their own block; plain memos stay as they were.
+  const marks = (memos || []).filter(m => m && m.important);
+  const plainMemos = (memos || []).filter(m => m && !m.important);
+  if (plainMemos.length > 0) {
     parts.push('', `[${L.memos}]`);
-    memos.forEach(m => parts.push(`- [${fmtTime(m.timestamp)}] ${m.text}`));
+    plainMemos.forEach(m => parts.push(`- [${fmtTime(m.timestamp)}] ${m.text}`));
   }
+  if (marks.length > 0) parts.push('', importantMarksBlock(marks, lang));
 
   if (prevAnalysis) parts.push('', `[${labels.prev}]`, prevAnalysis);
   if (template) parts.push('', `[${L.template}]`, template);
