@@ -20,9 +20,11 @@ import {
   updateTranscriptLineUI,
   showAiWaiting, showChatWaiting,
 } from './ui.js';
-import { t, getDateLocale, refreshTermVariants } from './i18n.js';
+import { t, getDateLocale, refreshTermVariants, getAiLanguage } from './i18n.js';
 import { confirmDialog } from './ui/dialogs.js';
 import { showLauncherModal } from './launcher.js';
+import { isOneOnOneSession } from './session-type.js';
+import { withMaterials } from './session-materials.js';
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -119,6 +121,7 @@ function buildDraftData() {
     starRating: state.starRating,
     categories: state.categories,
     participants: state.participants,
+    attachedMaterials: state.attachedMaterials || [],
     settings: { meetingPreset: state.settings.meetingPreset, meetingContext: state.settings.meetingContext },
     pausedDuration: getTotalPausedMs(),
     savedAt: Date.now(),
@@ -259,6 +262,12 @@ export function getElapsedTimeStr() {
 
 function afterRecordingStarted() {
   showAiWaiting(state.settings.analysisCharThreshold || 1000);
+  // 1:1: nothing will appear here until the end, so no "please wait" either.
+  const oneOnOne = liveAnalysisOff();
+  const hint = document.querySelector('#aiWaitingHint');
+  if (hint && oneOnOne) hint.textContent = t('pocket.ai_waiting_hint');
+  const wait = document.querySelector('#aiWaiting .waiting-hint');
+  if (wait) wait.style.display = oneOnOne ? 'none' : '';
   showChatWaiting();
   // No "recording started" toast: the bottom bar's recording state says it.
 }
@@ -321,12 +330,23 @@ function startAutoAnalysis(timers) {
   charsSinceLastCorrection = 0;
   // 10-minute fallback timer: run analysis if at least 3 lines accumulated
   timers.every('autoAnalysis', 10 * 60 * 1000, () => {
+    if (liveAnalysisOff()) return;
     if (state.phase === 'recording' && linesSinceLastAnalysis >= 3) runAnalysis();
   });
 }
 
+/**
+ * 1:1 대화 records only: no live analysis, whispers or live correction (nobody is watching;
+ * the end-of-session pass corrects unchecked lines and the 대화 노트 is written then).
+ * Explicit requests (analysis button, chat "다시 분석해줘", a type switch) still run.
+ */
+function liveAnalysisOff() {
+  return isOneOnOneSession();
+}
+
 function checkCharThreshold(newLineText) {
   if (!state.settings.autoAnalysis) return;
+  if (liveAnalysisOff()) return;
   charsSinceLastAnalysis += newLineText.length;
   linesSinceLastAnalysis++;
   charsSinceLastCorrection += newLineText.length;
@@ -459,6 +479,8 @@ export async function runAnalysis() {
         ? combinedContext + '\n\n[User Analysis Context]\n' + state.analysisContext
         : state.analysisContext;
     }
+    // Pasted materials (자료 붙이기): syllabus / agenda / slides as background
+    combinedContext = withMaterials(combinedContext, 'analysis', getAiLanguage() === 'ko' ? 'ko' : 'en');
 
     // Include user corrections from previous analysis (one-shot)
     const corrections = state.analysisCorrections.length > 0
@@ -533,7 +555,7 @@ export async function runAnalysis() {
     renderAnalysis(result);
 
     // Show whisper toasts
-    if (result.whispers && result.whispers.length > 0) {
+    if (result.whispers && result.whispers.length > 0 && !liveAnalysisOff()) {
       if (!state.whisperHistory) state.whisperHistory = [];
       result.whispers.forEach((w, i) => {
         state.whisperHistory.push({ text: w, timestamp: Date.now(), analysisIndex: state.analysisHistory.length - 1 });
@@ -578,6 +600,7 @@ export function autoSave() {
     location: state.meetingLocation || '',
     meetingContext: state.settings.meetingContext || '',
     analysisContext: state.analysisContext || '',
+    attachedMaterials: state.attachedMaterials || [],
     transcript: state.transcript,
     memos: state.memos,
     analysisHistory: state.analysisHistory,
@@ -617,6 +640,17 @@ export function endMeeting() {
   showEndConfirmDialog(() => {
     proceedEndMeeting();
   });
+}
+
+/** End without the confirm dialog (pocket mode: the long-press was the confirmation). */
+export function endMeetingNow() {
+  const hasContent = state.transcript.length > 0 || state.memos.length > 0 || state.chatHistory.length > 0;
+  if (!hasContent) {
+    showToast(t('toast.empty_meeting'), 'warning');
+    return false;
+  }
+  proceedEndMeeting();
+  return true;
 }
 
 async function proceedEndMeeting() {
@@ -1480,7 +1514,7 @@ export async function generateFinalMeetingMinutes(template, promptConfig = {}) {
   const result = await generateFinalMinutes({
     transcript: state.transcript,
     analysisHistory: state.analysisHistory,
-    meetingContext: state.settings.meetingContext,
+    meetingContext: withMaterials(state.settings.meetingContext, 'minutes', getAiLanguage() === 'ko' ? 'ko' : 'en'),
     meetingPreset: state.settings.meetingPreset,
     elapsedTime: getElapsedTimeStr(),
     memos: state.memos,

@@ -9305,3 +9305,239 @@ body.is-paused .rec-live-timer { color: var(--text-secondary); }
   #quickPresetModal { align-items: flex-end; padding-left: 0; padding-right: 0; padding-bottom: 0; }
   .qp-sheet { max-width: none; border-radius: var(--radius-lg) var(--radius-lg) 0 0; padding-bottom: env(safe-area-inset-bottom, 0px); }
 }
+
+/* ===== 1:1 pocket mode (pocket-mode.js) ===== */
+/* Deliberately near-black in both themes: dim screen, minimal light, OLED-friendly. */
+.pocket-mode {
+  position: fixed;
+  inset: 0;
+  z-index: 400; /* above modals (<=310), below toasts (500) */
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: calc(env(safe-area-inset-top, 0px) + 16px) 16px calc(env(safe-area-inset-bottom, 0px) + 28px);
+  background: #050507;
+  color: #8e8e9c;
+  font-family: var(--font-sans);
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  cursor: pointer;
+  outline: none;
+}
+.pocket-mode[hidden] { display: none; }
+html.pocket-active, html.pocket-active body { overflow: hidden; }
+.pocket-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.pocket-rec { display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-md); min-width: 0; }
+.pocket-type { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pocket-rec-dot {
+  width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0;
+  background: #b3262e;
+  animation: pocketPulse 2s ease-in-out infinite;
+}
+@keyframes pocketPulse { 50% { opacity: 0.35; } }
+.pocket-peek {
+  flex-shrink: 0;
+  min-height: 36px;
+  padding: 6px 14px;
+  border: 1px solid #2a2a33;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: #9d9daa;
+  font: inherit;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+.pocket-peek:hover, .pocket-peek:focus-visible { border-color: #4a4a58; color: #c9c9d4; }
+.pocket-center { display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; }
+.pocket-timer {
+  font-size: clamp(56px, 18vw, 96px);
+  font-weight: 300;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+  color: #cfcfd8;
+  line-height: 1;
+}
+.pocket-level {
+  width: min(60vw, 280px);
+  height: 6px;
+  border-radius: 3px;
+  background: #16161c;
+  overflow: hidden;
+}
+.pocket-level-fill {
+  width: 100%;
+  height: 100%;
+  border-radius: 3px;
+  background: #2f9e62;
+  transform-origin: left center;
+  transform: scaleX(0.02);
+  transition: transform 90ms linear;
+}
+.pocket-level-label { font-size: var(--fs-sm); color: #6f6f7c; min-height: 1.2em; }
+.pocket-hint { margin: 18px 0 0; font-size: var(--fs-md); color: #7b7b88; word-break: keep-all; }
+.pocket-marks { font-size: var(--fs-md); color: #c9a63a; min-height: 1.3em; }
+.pocket-marks-bump { animation: pocketBump 400ms ease-out; }
+@keyframes pocketBump { 30% { transform: scale(1.12); } }
+.pocket-bottom { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.pocket-end {
+  --hold: 0;
+  position: relative;
+  width: 76px;
+  height: 76px;
+  border: none;
+  border-radius: 50%;
+  padding: 0;
+  background: #121217;
+  cursor: pointer;
+  touch-action: none;
+  -webkit-touch-callout: none;
+}
+.pocket-end-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(#d23b43 calc(var(--hold) * 360deg), #2a2a33 0);
+  -webkit-mask: radial-gradient(circle, transparent 33px, #000 34px);
+  mask: radial-gradient(circle, transparent 33px, #000 34px);
+}
+.pocket-end-square {
+  position: absolute;
+  top: 50%; left: 50%;
+  width: 22px; height: 22px;
+  margin: -11px 0 0 -11px;
+  border-radius: 4px;
+  background: #8a2a30;
+  transition: background var(--transition-fast), transform var(--transition-fast);
+}
+.pocket-end.holding .pocket-end-square { background: #d23b43; transform: scale(0.9); }
+.pocket-end:focus-visible { outline: 2px solid #4a4a58; outline-offset: 4px; }
+.pocket-end-label { font-size: var(--fs-sm); color: #7b7b88; }
+.pocket-end-label.nudge { animation: pocketNudge 500ms ease; color: #b9b9c4; }
+@keyframes pocketNudge { 20%, 60% { transform: translateX(-4px); } 40%, 80% { transform: translateX(4px); } }
+.pocket-flash {
+  position: absolute;
+  left: 50%;
+  top: 22%;
+  transform: translateX(-50%);
+  padding: 8px 16px;
+  border-radius: var(--radius-full);
+  background: #1c1a10;
+  color: #e0c055;
+  font-size: var(--fs-md);
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+}
+.pocket-flash.show { animation: pocketFlash 1600ms ease-out forwards; }
+@keyframes pocketFlash { 0% { opacity: 0; } 10%, 70% { opacity: 1; } 100% { opacity: 0; } }
+.pocket-return {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 12px;
+  border: none;
+  border-radius: var(--radius-full);
+  background: #111116;
+  color: #e6e6ee;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.pocket-return:hover { background: #22222a; color: #fff; }
+[data-theme="dark"] .pocket-return { background: #e6e6ee; color: #111116; }
+[data-theme="dark"] .pocket-return:hover { background: #fff; color: #000; }
+@media (max-width: 480px) {
+  .pocket-return { padding: 6px 10px; }
+  .pocket-return-label { display: none; }
+}
+.pocket-return[hidden] { display: none; }
+@media (min-width: 900px) {
+  .pocket-mode { padding-left: 32px; padding-right: 32px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pocket-rec-dot, .pocket-marks-bump, .pocket-end-label.nudge { animation: none; }
+  .pocket-level-fill { transition: none; }
+}
+
+/* ===== 자료 붙이기 (session-materials.js) ===== */
+.icon-14 { width: 14px; height: 14px; flex-shrink: 0; }
+.mat-paste-btn { display: inline-flex; align-items: center; gap: 4px; }
+.mat-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.mat-chips[hidden] { display: none; }
+.mat-chip {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-full);
+  background: var(--accent-bg);
+  color: var(--text-secondary);
+  font-size: var(--fs-xs);
+  overflow: hidden;
+}
+.mat-chip-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  min-height: 28px;
+  padding: 2px 4px 2px 10px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.mat-chip-open span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
+.mat-chip-remove {
+  min-width: 28px;
+  min-height: 28px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: var(--fs-lg);
+  line-height: 1;
+  cursor: pointer;
+}
+.mat-chip-remove:hover { color: var(--danger); }
+.mat-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  max-width: 560px;
+  max-height: 90vh;
+  padding: 16px;
+}
+.mat-head { display: flex; flex-direction: column; gap: 4px; }
+.mat-title { margin: 0; font-size: var(--fs-xl); font-weight: 700; color: var(--text-primary); }
+.mat-desc { margin: 0; font-size: var(--fs-sm); color: var(--text-muted); line-height: 1.45; word-break: keep-all; }
+.mat-textarea {
+  width: 100%;
+  min-height: 200px;
+  flex: 1;
+  padding: 10px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: var(--fs-md);
+  line-height: 1.5;
+  resize: vertical;
+  outline: none;
+}
+.mat-textarea:focus { border-color: var(--accent); }
+.mat-meta { min-height: 1.2em; font-size: var(--fs-xs); color: var(--text-muted); }
+.mat-actions { display: flex; align-items: center; gap: 8px; }
+.mat-spacer { flex: 1; }
+.mat-actions .btn { min-height: 40px; }
+.mat-remove { color: var(--danger); }
+@media (max-width: 600px) {
+  .mat-overlay { align-items: flex-end; padding-left: 0; padding-right: 0; padding-bottom: 0; }
+  .mat-sheet { max-width: none; border-radius: var(--radius-lg) var(--radius-lg) 0 0; padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 16px); }
+  .mat-textarea { min-height: 38vh; font-size: 16px; }
+}

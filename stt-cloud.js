@@ -8,6 +8,7 @@
 // Verified 2026-09-20 against the GA Realtime API (subprotocol auth, no beta header).
 
 import { t } from './i18n.js';
+import { setLevelAnalyser, clearLevelAnalyser } from './mic-level.js';
 
 const WS_URL = 'wss://api.openai.com/v1/realtime?intent=transcription';
 const SAMPLE_RATE = 24000;
@@ -22,6 +23,7 @@ export function createCloudEngine({ language = 'ko', model = CLOUD_STT_MODELS[0]
   /** @type {AudioContext | null} */ let ctx = null;
   /** @type {ScriptProcessorNode | null} */ let processor = null;
   /** @type {AudioWorkletNode | null} */ let worklet = null;
+  /** @type {AnalyserNode | null} */ let meter = null; // pocket-mode level, same capture graph
   let active = false;
   let paused = false;
   let reconnects = 0;
@@ -200,6 +202,7 @@ export function createCloudEngine({ language = 'ko', model = CLOUD_STT_MODELS[0]
     if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
     if (worklet) { try { worklet.port.onmessage = null; worklet.disconnect(); } catch { /* ignore */ } worklet = null; }
     if (processor) { try { processor.onaudioprocess = null; processor.disconnect(); } catch { /* ignore */ } processor = null; }
+    if (meter) { clearLevelAnalyser(meter); meter = null; }
     if (ctx) { ctx.close().catch(() => {}); ctx = null; }
     if (stream) { stream.getTracks().forEach(tr => { tr.onended = null; tr.stop(); }); stream = null; }
     if (ws) {
@@ -212,6 +215,15 @@ export function createCloudEngine({ language = 'ko', model = CLOUD_STT_MODELS[0]
   async function startAudio(mediaStream) {
     ctx = new (window.AudioContext || /** @type {any} */ (window).webkitAudioContext)({ sampleRate: SAMPLE_RATE });
     const source = ctx.createMediaStreamSource(mediaStream);
+    // Level meter on the same source (no second mic): read by the pocket-mode overlay.
+    if (typeof ctx.createAnalyser === 'function') {
+      try {
+        meter = ctx.createAnalyser();
+        meter.fftSize = 1024;
+        source.connect(meter);
+        setLevelAnalyser(meter);
+      } catch { meter = null; }
+    }
     // Preferred: AudioWorklet — runs on the audio thread, so capture continues while the
     // tab is in the background / the screen is off (main-thread ScriptProcessor is throttled).
     if (ctx.audioWorklet && typeof ctx.audioWorklet.addModule === 'function') {
