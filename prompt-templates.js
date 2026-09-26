@@ -18,19 +18,19 @@ export function getAppFeatureDescription(lang) {
     ? `## 앱이 하는 일
 1. **실시간 분석**: 대화를 들으며 AI가 주기적으로 마크다운 분석을 갱신합니다. 스타일별 섹션:
    - 대화 코치: 🎯 추천 멘트 (지금 말할 문장 1~3개 — 맨 위에 표시) → 💡 근거 → 🔔 귓속말 (긴급 알림 0~3개 — 토스트로 표시) → 📋 논의 트래커 (✅ 확정 / ⏳ 미정 / ⚠️ 충돌) → 📌 아직 안 다룬 주제
-   - 회의록: 요약 → 📋 주요 논의 → ✅ 결정 사항 → 📌 액션 아이템 → 📝 기타 메모
-   - 강의 노트: 🎯 지금 물어볼 질문 → 📚 핵심 개념 → 🧩 논리 흐름 → ⚠️ 강조·주의 → 🔔 귓속말 → 📝 용어
+   - 회의: 요약 → ✅ 결정된 것 → ⏳ 열린 쟁점 → 👉 액션 아이템 → 🔢 숫자·날짜·약속 → ⚠️ 반대·리스크 → 🔔 귓속말
+   - 강의 노트: 🎯 지금 물어볼 질문 → 📚 핵심 개념 → 🧩 논증 흐름 → ⚠️ 강조·과제 → 🔔 귓속말 → 📝 문헌·용어
 2. **AI 채팅**: 대화 중 궁금한 걸 AI에게 바로 물어볼 수 있습니다 (추천 질문 칩 제공).
 3. **메모**: 실시간 메모를 남기면 다음 분석에 반영됩니다.
-4. **최종 정리**: 세션이 끝나면 회의록 또는 강의 노트 문서를 만듭니다.`
+4. **최종 정리**: 세션이 끝나면 회의록, 강의 노트 또는 대화 노트 문서를 만듭니다.`
     : `## What the app does
 1. **Live analysis**: While listening, AI periodically refreshes a markdown analysis. Sections by style:
    - Conversation coach: 🎯 Suggested Lines (1-3 sentences to say now — shown on top) → 💡 Why → 🔔 Whisper (0-3 urgent nudges — shown as toasts) → 📋 Discussion Tracker (✅ Decided / ⏳ Open / ⚠️ Conflict) → 📌 Not Yet Covered
-   - Meeting minutes: Summary → 📋 Key Discussions → ✅ Decisions Made → 📌 Action Items → 📝 Notes
-   - Lecture notes: 🎯 Questions to Ask Now → 📚 Key Concepts → 🧩 Line of Reasoning → ⚠️ Emphasis & Warnings → 🔔 Whisper → 📝 Terms
+   - Meeting: Summary → ✅ Decided → ⏳ Open Issues → 👉 Action Items → 🔢 Numbers · Dates · Commitments → ⚠️ Objections · Risks → 🔔 Whisper
+   - Lecture notes: 🎯 Questions to Ask Now → 📚 Key Concepts → 🧩 Argument → ⚠️ Emphasis & Assignments → 🔔 Whisper → 📝 Sources & Terms
 2. **AI Chat**: Users can ask AI questions on the spot (with suggested-question chips).
 3. **Memo**: Real-time notes get reflected in the next analysis.
-4. **Final write-up**: When the session ends, the app produces meeting minutes or lecture notes.`;
+4. **Final write-up**: When the session ends, the app produces meeting minutes, lecture notes or conversation notes.`;
 }
 
 /**

@@ -506,6 +506,16 @@ export function addCustomType(type) {
   return type;
 }
 
+/** Merge `patch` into a saved custom type (keeps its id, order and createdAt). */
+export function updateCustomType(id, patch) {
+  const data = loadAll();
+  const ct = (data.customTypes || []).find(t => t.id === id);
+  if (!ct) return null;
+  Object.assign(ct, patch, { id, updatedAt: Date.now() });
+  saveAll(data);
+  return ct;
+}
+
 export function deleteCustomType(id) {
   const data = loadAll();
   if (!data.customTypes) return [];

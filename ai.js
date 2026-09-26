@@ -54,6 +54,19 @@ export function isLectureSession(meetingPreset, categories = []) {
   return Array.isArray(categories) && categories.includes('교육');
 }
 
+export const FINAL_DOC_KINDS = ['lecture', 'meeting', 'conversation'];
+
+/**
+ * Which final document a session gets: 'lecture' (강의 노트), 'conversation' (대화 노트,
+ * the 1:1 preset) or 'meeting' (회의록). An explicit valid `override` wins (regenerate as
+ * another type).
+ */
+export function getFinalDocKind(meetingPreset, categories = [], override = '') {
+  if (FINAL_DOC_KINDS.includes(override)) return override;
+  if (meetingPreset === 'conversation') return 'conversation';
+  return isLectureSession(meetingPreset, categories) ? 'lecture' : 'meeting';
+}
+
 // ─── Transcript selection (live analysis cost control) ──────────────────────
 // A live analysis fires every ~1,000 transcript chars. Resending the whole transcript each
 // time makes a 90-minute lecture cost grow quadratically, so 'auto' sends the full transcript
@@ -478,91 +491,64 @@ const FINAL_MINUTES_PROMPT = {
 
 English Markdown. No preamble or greeting; start with the first heading. Structure:
 
-# Final Meeting Minutes
+# Minutes: (meeting topic)
 
-## Overview
-- **Date/Time**: from metadata if given, otherwise from transcript timestamps
-- **Duration**: the provided value
-- **Location**: only if in metadata
-- **Participants**: only if in metadata
-- **Key Result**: the single most important outcome, one sentence
-
-## Executive Summary
-3-5 sentences covering the major topics and outcomes.
-
-## Detailed Discussion
-One "### Agenda item" subheading per topic in order, and under each:
-- What was discussed (numbers, names, conditions verbatim)
-- Opinions and concerns raised
-- Outcome: [DECIDED] or [PENDING]
+## Summary
+- **When · where · who**: date/time from metadata (otherwise from transcript timestamps), duration, and location/participants only if in metadata — one line
+- Then 3-5 sentences: the major topics and the most important outcome.
 
 ## Decisions
-Numbered list of confirmed decisions only, with rationale and conditions. "None" if none.
+Numbered list of confirmed decisions only, each with its rationale and conditions. "None" if none.
 
 ## Action Items
-- **[Owner or TBD]** Task — deadline (only if mentioned)
-"None" if none.
+One line per item, exactly in this form (a list, never a table):
+- [Owner] Task — due date
+Unclear owner → [TBD]; no due date said → "— no due date". "None" if none.
 
-## Unresolved Issues
-Items without a conclusion, why, and who follows up.
+## Open Issues
+- Issue — why it was not settled, and who follows up / when (if said). "None" if none.
 
-## Risks & Concerns
-Potential problems raised during the meeting. Omit the section if none.
-
-## Next Steps
-What must happen before the next meeting.
-
-## Key Takeaways
-The 3-5 most important points.
+## Discussion by Topic
+One "### Topic" subheading per agenda item, in order. Under each, one-level bullets:
+- What was discussed (numbers, names, conditions verbatim)
+- Opinions, objections and risks raised
+- Outcome: [DECIDED] or [OPEN]
 
 Rules:
 - Never invent decisions, owners or deadlines that are not in the transcript or memos. Unclear owner → [TBD].
 - Numbers, dates, names and technical terms exactly as heard.
 - Write actual content, not abstractions like "discussed X".
 - There is no speaker attribution: do not assert who said what. But an owner or deadline assigned by name ("Minsu takes the 4 auth items") is confirmed: write it without "(estimated)". Use "(estimated)" only for owners inferred from context.
-- If memos are provided, fold the user's memos into the related agenda item.
+- If memos are provided, fold the user's memos into the related topic.
+- Write formulas as plain text, never LaTeX (no \\( \\), $…$; e.g. KL(q‖p)).
 - No tables, no horizontal rules, no indented sub-bullets; use one-level lists.`,
 
-  ko: `당신은 전문 회의 비서입니다. 회의가 끝난 뒤 생성하는 **최종 회의록**을 작성합니다. 빠짐없이, 그러나 트랜스크립트에 있는 내용만.
+  ko: `당신은 전문 회의 비서입니다. 회의가 끝난 뒤 생성하는 **회의록**을 작성합니다. 빠짐없이, 그러나 트랜스크립트에 있는 내용만.
 
 한국어 마크다운. 서문·인사 없이 첫 제목부터 시작. 구조:
 
-# 최종 회의록
-
-## 개요
-- **일시**: 메타데이터가 있으면 그대로, 없으면 트랜스크립트 타임스탬프 기준
-- **소요 시간**: 제공된 값
-- **장소**: 메타데이터에 있을 때만
-- **참석자**: 메타데이터에 있을 때만
-- **핵심 결과**: 가장 중요한 결론 한 문장
+# 회의록: (회의 주제)
 
 ## 요약
-주요 주제와 결과를 3~5문장으로.
-
-## 상세 논의
-안건 순서대로 "### 안건명" 소제목을 두고, 각 안건마다:
-- 논의 내용 (수치·이름·조건을 그대로)
-- 제기된 의견·우려
-- 결과: [결정] 또는 [미결]
+- **일시·장소·참석자**: 일시는 메타데이터(없으면 트랜스크립트 타임스탬프), 소요 시간, 장소·참석자는 메타데이터에 있을 때만 — 한 줄
+- 이어서 주요 주제와 가장 중요한 결과를 3~5문장으로.
 
 ## 결정사항
-확정된 결정만 번호 목록으로, 근거·조건 포함. 없으면 "없음".
+확정된 결정만 번호 목록으로, 각각 근거·조건 포함. 없으면 "없음".
 
-## 실행 항목
-- **[담당자 또는 미정]** 할 일 — 기한 (언급된 경우만)
-없으면 "없음".
+## 액션아이템
+항목마다 정확히 이 형식의 한 줄 (표 금지, 목록만):
+- [담당자] 할 일 — 기한
+담당자가 불명확하면 [미정], 기한이 없으면 "— 기한 미정". 없으면 "없음".
 
-## 미결 사항
-결론이 나지 않은 항목과 그 이유, 후속 담당.
+## 미결 쟁점
+- 쟁점 — 결론이 안 난 이유, 후속 담당·시점 (언급된 경우). 없으면 "없음".
 
-## 리스크 및 우려사항
-회의 중 제기된 잠재적 문제. 없으면 이 섹션 생략.
-
-## 다음 단계
-다음 회의 전까지 해야 할 일.
-
-## 핵심 요점
-가장 중요한 3~5가지.
+## 안건별 논의
+안건 순서대로 "### 안건명" 소제목, 각 안건 아래 한 단계 목록:
+- 논의 내용 (수치·이름·조건을 그대로)
+- 제기된 의견·반대·리스크
+- 결과: [결정] 또는 [미결]
 
 규칙:
 - 트랜스크립트·메모에 없는 결정, 담당자, 기한을 만들지 마세요. 담당자가 불명확하면 [미정].
@@ -570,6 +556,7 @@ Rules:
 - "~에 대해 논의함" 같은 추상 표현 대신 실제 내용을 쓰세요.
 - 화자 구분이 없으므로 누가 말했는지는 단정하지 마세요. 단, "민수 씨가 인증 4개"처럼 이름을 들어 직접 배정한 담당자·기한은 확정 정보이니 "(추정)" 없이 그대로 쓰세요. "(추정)"은 맥락으로만 짐작한 담당자에만 붙이세요.
 - 메모가 제공되면 사용자의 메모를 관련 안건에 반영하세요.
+- 수식은 LaTeX(\\( \\), $…$) 없이 일반 텍스트로 (예: KL(q‖p)).
 - 표, 구분선(---), 들여쓴 하위 목록은 쓰지 말고 한 단계 목록을 쓰세요.`
 };
 
@@ -580,36 +567,30 @@ English Markdown. No preamble or greeting; start with the first heading. Structu
 
 # Lecture Notes: (lecture topic)
 
-## At a Glance
-3-5 sentences on what this lecture covered and why.
+## One-line Summary
+The lecture's core claim or content in one sentence.
 
 ## Key Concepts
 In lecture order, for each concept:
-### Concept name
+### Concept name (original term if different)
 - Definition: as explained in the lecture
 - Intuition / example: the lecturer's examples and analogies (if any)
 - Formula: any formula mentioned, written out as spoken (if any)
-- Common confusion / warning: what the lecturer pointed out (if any)
+- Watch out: what the lecturer stressed or called "on the exam", prefixed with ⭐ (if any)
 
-## Line of Reasoning
-Problem → idea → derivation → result as a numbered list, one line of supporting lecture content per step.
+## Argument
+How the lecture's main claims are supported, as a numbered list: problem/claim → evidence (data, case, derivation) → conclusion. One line per step. Mark a claim given without support as "(no evidence given)".
 
-## What the Lecturer Emphasized
-Everything flagged as "important", "on the exam", "must". Exam scope, assignments and deadlines each on their own line, exactly as heard.
-
-## Questions & Answers
-Questions raised during the lecture with their answers as Q/A pairs. Omit if none.
-
-## Open Questions
-Things explained only briefly, deferred to a later session, or worth looking up.
-
-## Glossary
+## Sources & Terms
+- Paper, book, person or resource (original name, year): in what context it was cited, one line
 - Term (original/abbreviation): one-line definition
 
-## Review Questions
-3-5 questions answerable from the lecture alone:
-- Q: …
-- A: (short answer based on the lecture)
+## Open Questions
+- Questions raised during the lecture with their answers, one line each as "Q: … → A: …" (if any)
+- Points explained only briefly or deferred, and sharper questions that follow from assumptions or gaps in the argument
+
+## Assignments & Dates
+Homework, exam scope, deadlines and what comes next, exactly as heard, one per line. "None" if none.
 
 Rules:
 - Never invent content that is not in the transcript or memos. Essential background, and any interpretation the lecturer did not say, gets a "(supplement)" tag.
@@ -624,36 +605,30 @@ Rules:
 
 # 강의 노트: (강의 주제)
 
-## 한눈에 보기
-이 강의가 무엇을 왜 다뤘는지 3~5문장.
+## 한 줄 요약
+이 강의의 핵심 주장·내용을 한 문장으로.
 
 ## 핵심 개념
 강의 순서대로, 개념마다:
-### 개념명
+### 개념명 (원어가 다르면 원어)
 - 정의: 강의에서 설명된 그대로
 - 직관·예시: 강사가 든 예시·비유 (있으면)
 - 수식: 언급된 수식을 말로 풀어 쓴 형태 그대로 (있으면)
-- 흔한 오해·주의: 강사가 짚은 것 (있으면)
+- 주의: 강사가 강조하거나 "시험"이라고 한 것은 앞에 ⭐ (있으면)
 
-## 논리 전개
-문제 → 아이디어 → 유도 → 결과를 번호 목록으로, 각 단계에 근거가 된 강의 내용을 한 줄씩.
+## 논증 흐름
+강의의 핵심 주장이 어떻게 뒷받침되는지 번호 목록으로: 문제·주장 → 근거(데이터·사례·유도) → 결론. 각 단계 한 줄. 근거 없이 제시된 주장은 "(근거 미제시)".
 
-## 강사가 강조한 것
-"중요", "시험", "반드시"라고 한 것을 그대로. 시험 범위·과제·마감은 별도 줄로 정확히.
-
-## 질문과 답변
-강의 중 나온 질문과 답을 Q/A 쌍으로. 없으면 이 섹션 생략.
-
-## 남은 의문점
-설명이 짧았거나, 다음에 다룬다고 미룬 것, 학생이 더 찾아볼 것.
-
-## 용어집
+## 문헌·용어
+- 논문·책·인물·자료 (원어, 연도): 어떤 맥락으로 인용됐는지 한 줄
 - 용어 (원어/약자): 한 줄 정의
 
-## 복습 문제
-강의 내용만으로 답할 수 있는 문제 3~5개:
-- Q: …
-- A: (강의 내용 기준의 짧은 답)
+## 남은 질문
+- 강의 중 나온 질문과 답: "Q: … → A: …" 한 줄씩 (있으면)
+- 설명이 짧았거나 다음으로 미룬 것, 가정·빈틈에서 나온 더 날카로운 질문
+
+## 과제·일정
+과제, 시험 범위, 마감, 다음 강의 예고를 들린 그대로 한 줄씩. 없으면 "없음".
 
 규칙:
 - 트랜스크립트와 메모에 없는 내용을 만들지 마세요. 이해에 꼭 필요한 배경지식과, 강의에서 직접 말하지 않은 해석·부연은 문장 끝에 "(보충)".
@@ -663,24 +638,97 @@ Rules:
 - 메모가 제공되면 학생의 메모를 해당 개념 아래에 반영하세요.`
 };
 
-// ─── Final document at meeting end: meeting minutes or lecture notes ─────────
+const FINAL_CONVERSATION_PROMPT = {
+  en: `You write up a 1:1 conversation the user recorded and will read later. Produce **conversation notes** that tell the user what matters, what was promised, and what to do next.
+
+English Markdown. No preamble or greeting; start with the first heading. Structure:
+
+# Conversation Notes: (topic, or who it was with if known)
+
+## One-line Summary
+What the conversation was about and where it landed, in one sentence.
+
+## ⭐ Marked Moments
+Memos starting with "⭐" are moments the user flagged as important during the conversation. For each, one line: [time] what was being said around that moment. Omit this section if there are no such memos.
+
+## Their Requests · Concerns
+- What the other person asked for, needed or worried about, one line each. "None" if none.
+
+## Commitments
+### Me
+- What I agreed to do — due date (if said)
+### Them
+- What they agreed to do — due date (if said)
+Write "None" under a side with no commitments.
+
+## Context to Remember
+Facts, updates, preferences and personal details worth remembering next time (names, dates, numbers exactly as heard).
+
+## Follow-up Message Draft
+A short message the user could send them now: 3-6 sentences, polite, restating the commitments and the next step. Plain paragraph, no quotes or code block.
+
+Rules:
+- Never invent anything that was not said. There is no speaker attribution: decide "me" vs. "them" from context and add "(likely)" when unsure.
+- Mark items tied to a ⭐ moment with ⭐ in the other sections too.
+- Numbers, dates and names exactly as heard. Formulas as plain text, never LaTeX.
+- No tables, no horizontal rules, no indented sub-bullets; one-level lists only.`,
+
+  ko: `당신은 사용자가 녹음해 두고 나중에 읽을 1:1 대화를 정리합니다. 무엇이 중요했고, 누가 무엇을 약속했고, 다음에 무엇을 하면 되는지 알려주는 **대화 노트**를 작성합니다.
+
+한국어 마크다운. 서문·인사 없이 첫 제목부터 시작. 구조:
+
+# 대화 노트: (대화 주제, 상대를 알면 상대)
+
+## 한 줄 요약
+무엇에 관한 대화였고 어떻게 정리됐는지 한 문장.
+
+## ⭐ 중요 표시한 순간
+"⭐"로 시작하는 메모는 사용자가 대화 중 '중요'라고 표시한 순간입니다. 각각 한 줄로: [시각] 그 시점 전후에 오간 내용. 그런 메모가 없으면 이 섹션 생략.
+
+## 상대의 요청·우려
+- 상대가 요청하거나 필요로 하거나 걱정한 것 한 줄씩. 없으면 "없음".
+
+## 약속
+### 나
+- 내가 하기로 한 것 — 기한 (언급된 경우)
+### 상대
+- 상대가 하기로 한 것 — 기한 (언급된 경우)
+약속이 없는 쪽은 "없음".
+
+## 기억할 맥락
+다음에 만날 때 기억할 사실·근황·선호·개인적인 이야기 (이름·날짜·숫자는 들린 그대로).
+
+## 후속 메시지 초안
+지금 상대에게 보낼 수 있는 짧은 메시지: 3~6문장, 정중한 존댓말, 약속한 것과 다음 단계를 다시 짚기. 따옴표·코드블록 없이 문단 하나.
+
+규칙:
+- 말하지 않은 내용을 만들지 마세요. 화자 구분이 없으니 '나'와 '상대'는 문맥으로 판단하고, 불확실하면 "(추정)".
+- ⭐ 순간과 관련된 항목은 다른 섹션에서도 앞에 ⭐를 붙이세요.
+- 수치·날짜·이름은 들린 그대로. 수식은 LaTeX 없이 일반 텍스트로.
+- 표, 구분선(---), 들여쓴 하위 목록 금지. 한 단계 목록만.`
+};
+
+const FINAL_PROMPTS = { meeting: FINAL_MINUTES_PROMPT, lecture: FINAL_NOTES_PROMPT, conversation: FINAL_CONVERSATION_PROMPT };
+
+// ─── Final document at session end: meeting minutes, lecture notes or conversation notes ─
 function allDefaultFinalPrompts() {
-  return [FINAL_MINUTES_PROMPT.ko, FINAL_MINUTES_PROMPT.en, FINAL_NOTES_PROMPT.ko, FINAL_NOTES_PROMPT.en].map(s => s.trim());
+  return Object.values(FINAL_PROMPTS).flatMap(p => [p.ko, p.en]).map(s => s.trim());
 }
 
 /**
  * Default base prompt for the final document of the current (or given) session:
- * lecture notes for lecture sessions, meeting minutes otherwise.
+ * lecture notes, conversation notes or meeting minutes (getFinalDocKind).
  */
-export function getDefaultMinutesPrompt(meetingPreset = state.settings?.meetingPreset, categories = state.categories) {
+export function getDefaultMinutesPrompt(meetingPreset = state.settings?.meetingPreset, categories = state.categories, docKind = '') {
   const lang = getAiLanguage() === 'ko' ? 'ko' : 'en';
-  return isLectureSession(meetingPreset, categories) ? FINAL_NOTES_PROMPT[lang] : FINAL_MINUTES_PROMPT[lang];
+  return FINAL_PROMPTS[getFinalDocKind(meetingPreset, categories, docKind)][lang];
 }
 
 const FINAL_LABELS = {
   ko: {
     meeting: { context: '회의 정보', duration: '소요 시간', lines: '줄 수', prev: '마지막 실시간 분석', transcript: '전체 트랜스크립트' },
     lecture: { context: '강의 정보', duration: '소요 시간', lines: '줄 수', prev: '마지막 실시간 강의 노트', transcript: '전체 트랜스크립트' },
+    conversation: { context: '대화 정보', duration: '소요 시간', lines: '줄 수', prev: '마지막 실시간 대화 메모', transcript: '전체 트랜스크립트' },
     metadata: '메타데이터 — 개요 섹션에 사용', title: '제목', datetime: '일시', location: '장소', participants: '참석자', categories: '카테고리', tags: '태그',
     profile: '사용자 프로필', memos: '사용자 메모', template: '템플릿 구조 — 이 제목 구조를 사용', reference: '참고 문서 스타일', instruction: '추가 지시',
     lang: '[출력 언어] 반드시 한국어로 작성.',
@@ -688,6 +736,7 @@ const FINAL_LABELS = {
   en: {
     meeting: { context: 'Meeting context', duration: 'Total duration', lines: 'Total lines', prev: 'Latest live analysis', transcript: 'Full transcript' },
     lecture: { context: 'Lecture', duration: 'Duration', lines: 'Total lines', prev: 'Latest live lecture notes', transcript: 'Full transcript' },
+    conversation: { context: 'Conversation', duration: 'Duration', lines: 'Total lines', prev: 'Latest live conversation notes', transcript: 'Full transcript' },
     metadata: 'Metadata — use in the overview section', title: 'Title', datetime: 'Date/Time', location: 'Location', participants: 'Participants', categories: 'Categories', tags: 'Tags',
     profile: 'User profile', memos: 'User memos', template: 'Template structure — use this heading structure', reference: 'Reference document style', instruction: 'Additional instruction',
     lang: '[Output language] English only.',
@@ -698,11 +747,13 @@ const DETAIL_INSTRUCTION = {
   ko: {
     lecture: '[상세 모드] 개념마다 강의에서 나온 정의·예시·수식·주의점을 빠짐없이 적으세요. 단, 트랜스크립트에 없는 내용은 추가하지 마세요.',
     meeting: '[상세 모드] 안건마다 논의 맥락과 근거, 엇갈린 의견까지 빠짐없이 적으세요. 단, 트랜스크립트에 없는 결정·담당자·기한은 만들지 마세요.',
+    conversation: '[상세 모드] 상대의 요청·약속·기억할 맥락을 빠짐없이 적으세요. 단, 말하지 않은 내용은 추가하지 마세요.',
     concise: '[간결 모드] 빠뜨리는 내용 없이, 각 섹션은 핵심만 짧게 쓰세요.',
   },
   en: {
     lecture: '[Detailed mode] For every concept, include all definitions, examples, formulas and warnings given in the lecture. Add nothing that is not in the transcript.',
     meeting: '[Detailed mode] For every agenda item, include the context, rationale and differing views. Never invent decisions, owners or deadlines that are not in the transcript.',
+    conversation: '[Detailed mode] Capture every request, commitment and piece of context worth remembering. Add nothing that was not said.',
     concise: '[Concise mode] Miss nothing, but keep each section short.',
   },
 };
@@ -724,6 +775,7 @@ export async function generateFinalMinutes({
   onStream = null,
   categories = [],
   categoryHints = {},
+  docKind = '',
 }) {
   if (!isAiAvailable()) throw new Error('Proxy not available');
   if (!transcript || transcript.length === 0) throw new Error('No transcript');
@@ -732,8 +784,7 @@ export async function generateFinalMinutes({
   const contextText = meetingContext || getAiPresetContext(effectivePreset);
   const transcriptText = selectTranscript(transcript, { strategy: 'full' }).text;
   const lang = getAiLanguage() === 'ko' ? 'ko' : 'en';
-  const lecture = isLectureSession(effectivePreset, [...(categories || []), ...(metadata?.categories || [])]);
-  const kind = lecture ? 'lecture' : 'meeting';
+  const kind = getFinalDocKind(effectivePreset, [...(categories || []), ...(metadata?.categories || [])], docKind);
   const L = FINAL_LABELS[lang];
 
   // The latest live analysis is cumulative, so one is enough context
@@ -754,13 +805,13 @@ export async function generateFinalMinutes({
   // edits) is not a real override: pick the right default for this session and language.
   const override = String(basePromptOverride || '').trim();
   const isCustom = override && !allDefaultFinalPrompts().includes(override);
-  const basePrompt = isCustom ? override : (lecture ? FINAL_NOTES_PROMPT[lang] : FINAL_MINUTES_PROMPT[lang]);
+  const basePrompt = isCustom ? override : FINAL_PROMPTS[kind][lang];
   // Heavy tier gets the full-detail instruction; a lighter model (e.g. after a usage downgrade) stays concise.
   const mode = isProModel(model) ? DETAIL_INSTRUCTION[lang][kind] : DETAIL_INSTRUCTION[lang].concise;
 
   const labels = L[kind];
   const parts = [
-    `[${labels.context}] ${metadata?.title && lecture ? `${metadata.title} — ` : ''}${contextText}`,
+    `[${labels.context}] ${metadata?.title && kind !== 'meeting' ? `${metadata.title} — ` : ''}${contextText}`,
     `[${labels.duration}] ${elapsedTime || 'unknown'}`,
     `[${labels.lines}] ${transcript.length}`,
   ];
@@ -815,8 +866,9 @@ export async function generateFinalMinutes({
   }
 
   const cleanedText = stripPreamble(rawText);
-  // Lecture notes open with "# 강의 노트: <topic>" — the topic is a better history headline than "한눈에 보기".
-  const h1 = lecture ? cleanedText.match(/^#\s+(.+)$/m)?.[1]?.trim() : '';
+  // Every final document opens with "# 강의 노트: <topic>" / "# 회의록: <topic>" / "# 대화 노트: <topic>" —
+  // the topic line is a better history headline than the first section.
+  const h1 = cleanedText.match(/^#\s+(.+)$/m)?.[1]?.trim() || '';
 
   return {
     markdown: cleanedText,

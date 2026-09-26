@@ -10,7 +10,7 @@ import { callGeminiGuarded } from '../gemini-api.js';
 import { setAiLanguage, getPromptPresets, getAiPrompt } from '../i18n.js';
 import {
   extractHeadline, extractWhispers, parseCorrections, correctSentences, normalizeRefinedSection,
-  selectTranscript, isLectureSession, generateFinalMinutes, getDefaultMinutesPrompt, analyzeTranscript,
+  selectTranscript, isLectureSession, generateFinalMinutes, getDefaultMinutesPrompt, analyzeTranscript, getFinalDocKind,
   suggestTitleAndMetadata, refineSectionContent, AUTO_FULL_CHARS, carryChecklist, isMinimalCorrection,
 } from '../ai.js';
 import { parseMarkdownBlocks } from '../ui/analysis.js';
@@ -214,7 +214,46 @@ describe('final document (R3/R16)', () => {
     expect(isLectureSession('copilot', ['교육'])).toBe(true);
     expect(isLectureSession('minutes', ['정기회의'])).toBe(false);
     expect(getDefaultMinutesPrompt('learning', [])).toContain('# 강의 노트');
-    expect(getDefaultMinutesPrompt('copilot', [])).toContain('# 최종 회의록');
+    expect(getDefaultMinutesPrompt('copilot', [])).toContain('# 회의록');
+    expect(getDefaultMinutesPrompt('conversation', [])).toContain('# 대화 노트');
+  });
+
+  it('final document kind follows the session type; an explicit kind wins', () => {
+    expect(getFinalDocKind('learning')).toBe('lecture');
+    expect(getFinalDocKind('minutes')).toBe('meeting');
+    expect(getFinalDocKind('conversation')).toBe('conversation');
+    expect(getFinalDocKind('custom_x')).toBe('meeting');
+    expect(getFinalDocKind('minutes', ['교육'])).toBe('lecture');
+    expect(getFinalDocKind('learning', [], 'meeting')).toBe('meeting');
+    expect(getFinalDocKind('learning', [], 'bogus')).toBe('lecture');
+    expect(getDefaultMinutesPrompt('learning', [], 'conversation')).toContain('# 대화 노트');
+  });
+
+  it('design sections: lecture notes, minutes (action items as a list) and conversation notes', () => {
+    const lecture = getDefaultMinutesPrompt('learning', []);
+    for (const h of ['## 한 줄 요약', '## 핵심 개념', '## 논증 흐름', '## 문헌·용어', '## 남은 질문', '## 과제·일정']) expect(lecture).toContain(h);
+    const minutes = getDefaultMinutesPrompt('minutes', []);
+    for (const h of ['## 요약', '## 결정사항', '## 액션아이템', '## 미결 쟁점', '## 안건별 논의']) expect(minutes).toContain(h);
+    expect(minutes).toContain('- [담당자] 할 일 — 기한');
+    expect(minutes).toContain('표 금지');
+    const conv = getDefaultMinutesPrompt('conversation', []);
+    for (const h of ['## 한 줄 요약', '## 상대의 요청·우려', '## 약속', '### 나', '### 상대', '## 기억할 맥락', '## 후속 메시지 초안']) expect(conv).toContain(h);
+    expect(conv).toContain('"⭐"로 시작하는 메모');
+  });
+
+  it('a 1:1 session writes conversation notes, headline from the H1, and ⭐ memos reach the model', async () => {
+    callGeminiGuarded.mockResolvedValue(reply('# 대화 노트: 팀장님과 주간 1:1\n\n## 한 줄 요약\n- x'));
+    const r = await generateFinalMinutes({
+      transcript, meetingPreset: 'conversation', model: 'gpt-5.6-sol',
+      memos: [{ text: '⭐ 중요 표시', timestamp: transcript[0].timestamp }],
+    });
+    expect(systemText(lastBody())).toContain('# 대화 노트');
+    expect(systemText(lastBody())).toContain('[상세 모드] 상대의 요청');
+    expect(userText(lastBody())).toContain('⭐ 중요 표시');
+    expect(r.flow).toBe('대화 노트: 팀장님과 주간 1:1');
+    // "remake as minutes" on the same session
+    await generateFinalMinutes({ transcript, meetingPreset: 'conversation', docKind: 'meeting' });
+    expect(systemText(lastBody())).toContain('# 회의록');
   });
 
   it('uses the lecture-notes system prompt and the detail instruction on the heavy model', async () => {
@@ -229,7 +268,7 @@ describe('final document (R3/R16)', () => {
   });
 
   it('heavy OpenAI id also counts as heavy; light model gets the concise instruction', async () => {
-    callGeminiGuarded.mockResolvedValue(reply('# 최종 회의록\n## 개요\n- x'));
+    callGeminiGuarded.mockResolvedValue(reply('# 회의록: 스프린트 리뷰\n## 요약\n- x'));
     await generateFinalMinutes({ transcript, meetingPreset: 'copilot', model: 'gpt-5.6-sol' });
     expect(systemText(lastBody())).toContain('[상세 모드]');
     expect(systemText(lastBody())).toContain('담당자가 불명확하면 [미정]');
