@@ -16,7 +16,12 @@ function getStorageUsage() {
 function loadAll() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? JSON.parse(raw) : { meetings: [], settings: {} };
+    const data = raw ? JSON.parse(raw) : null;
+    if (!data || typeof data !== 'object') return { meetings: [], settings: {} };
+    // Legacy / hand-edited blobs may lack either key; every caller expects both.
+    if (!Array.isArray(data.meetings)) data.meetings = [];
+    if (!data.settings || typeof data.settings !== 'object') data.settings = {};
+    return data;
   } catch {
     return { meetings: [], settings: {} };
   }

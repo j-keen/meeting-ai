@@ -415,11 +415,30 @@ export function initHeaderOverflow() {
 }
 
 // ===== Modal Helpers =====
+/**
+ * Close the meeting viewer and go back where it was opened from: the start screen when
+ * it came from 최근 (origin "launcher"), otherwise the 회의 기록 list when `toList`.
+ */
+export function closeViewer({ toList = false } = {}) {
+  const viewer = document.getElementById('viewerModal');
+  if (!viewer) return;
+  const fromLauncher = viewer.dataset.origin === 'launcher';
+  viewer.hidden = true;
+  delete viewer.dataset.origin;
+  if (fromLauncher) {
+    if (state.phase === 'idle') emit('launcher:open');
+  } else if (toList) {
+    const history = document.getElementById('historyModal');
+    if (history) history.hidden = false;
+  }
+}
+
 export function initModals() {
   document.querySelectorAll('.modal-close').forEach(btn => {
     btn.addEventListener('click', () => {
       const modalId = btn.dataset.close;
-      if (modalId) document.getElementById(modalId).hidden = true;
+      if (modalId === 'viewerModal') closeViewer();
+      else if (modalId) document.getElementById(modalId).hidden = true;
     });
   });
   document.querySelectorAll('.modal-overlay').forEach(overlay => {
@@ -451,8 +470,7 @@ export function initKeyboardShortcuts() {
       // viewerModal -> historyModal
       const viewerModal = $('#viewerModal');
       if (viewerModal && !viewerModal.hidden) {
-        viewerModal.hidden = true;
-        $('#historyModal').hidden = false;
+        closeViewer({ toList: true });
         return;
       }
       // If any modal is open, close it first and stop

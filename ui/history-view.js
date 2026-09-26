@@ -5,6 +5,7 @@
 import { state, emit } from '../event-bus.js';
 import { t, getDateLocale } from '../i18n.js';
 import { confirmDialog, promptDialog } from './dialogs.js';
+import { closeViewer } from '../ui.js';
 import { renderMarkdown } from '../chat.js';
 import { getLinkedMeetings, linkMeetings, unlinkMeetings, listMeetings as storageListMeetings, listDeletedMeetings, loadCustomTypes } from '../storage.js';
 import { formatTime, escapeHtml } from '../utils.js';
@@ -605,6 +606,8 @@ export function renderMeetingViewer(meeting) {
   const analysisContainer = $('#viewerAnalysis');
   const metaContainer = $('#viewerMeta');
   $('#viewerTitle').textContent = meeting.title || t('viewer.title');
+  // Section label shown when the columns stack on a phone (styles.css, ≤760px)
+  if (transcriptContainer) transcriptContainer.dataset.title = t('panel.transcript');
 
   // Render badges (date + type)
   const badgesEl = $('#viewerBadges');
@@ -661,10 +664,7 @@ export function renderMeetingViewer(meeting) {
   const btnBack = $('#btnViewerBack');
   if (btnBack) {
     btnBack.textContent = t('viewer.back_to_list');
-    btnBack.onclick = () => {
-      $('#viewerModal').hidden = true;
-      $('#historyModal').hidden = false;
-    };
+    btnBack.onclick = () => closeViewer({ toList: true });
   }
 
   // Keyboard: ArrowLeft/Right for navigation

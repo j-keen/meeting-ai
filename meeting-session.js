@@ -389,7 +389,8 @@ export async function pause(reason = 'user') {
 
   applyPhase('paused', reason);
   emit('recording:stopped');
-  hooks.autoSave?.();
+  // A failed save must never block the end sheet that follows a pause('end').
+  try { hooks.autoSave?.(); } catch (err) { log(`autoSave failed on pause: ${err?.message || err}`); }
   return true;
 }
 

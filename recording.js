@@ -521,8 +521,9 @@ export async function runAnalysis({ fresh = false } = {}) {
       model: modelFor('analysis'), // live analysis: light tier (runs every ~1000 chars)
       userCorrections: corrections,
       blockMemos,
+      // No session date here: live notes kept listing it under 숫자·날짜·약속 as if it were
+      // said in the room. The final document still gets it (generateFinalMeetingMinutes).
       metadata: {
-        datetime: state.meetingStartTime,
         location: state.meetingLocation || '',
         participants: state.participants || [],
         description: state.meetingDescription || '',
@@ -706,6 +707,18 @@ function showEndConfirmDialog(onConfirm) {
 
 
 // editMeeting: meeting object from storage (for viewer edit mode)
+function setEndMeetingDetailsOpen(open) {
+  $('#endMeetingModal')?.classList.toggle('show-details', !!open);
+  $('#btnEndMeetingMore')?.setAttribute('aria-expanded', String(!!open));
+}
+
+/** The save sheet's "audio auto-download" setting, applied after a save. */
+export async function autoDownloadAudioIfEnabled() {
+  if (state.settings.audioAutoDownload && (state._audioRecordingActive || state._audioRecorded)) {
+    await downloadAudioFile(state.meetingId, state.meetingTitle || 'recording');
+  }
+}
+
 export function showEndMeetingModal(editMeeting) {
   const isEditMode = !!editMeeting;
   state._editMode = isEditMode;
@@ -734,6 +747,10 @@ export function showEndMeetingModal(editMeeting) {
 
   const modal = $('#endMeetingModal');
   modal.hidden = false;
+  // Metadata (일시·장소·참석자·태그·별점) is folded away for a new session; editing shows it all.
+  setEndMeetingDetailsOpen(isEditMode);
+  const moreBtn = $('#btnEndMeetingMore');
+  if (moreBtn) moreBtn.onclick = () => setEndMeetingDetailsOpen(true);
 
   // Update modal title for edit mode
   const modalTitle = modal.querySelector('.modal-header h3');
@@ -990,7 +1007,19 @@ function resetFooterToDefault(isEditMode = false) {
     actions.append(discardBtn);
   }
 
-  actions.append(cancelBtn, genBtn, docGenBtn, saveBtn);
+  if (isEditMode) {
+    actions.append(cancelBtn, genBtn, docGenBtn, saveBtn);
+  } else {
+    // One action: 저장 also writes the final document (강의 노트 / 회의록 / 대화 노트) when there
+    // is something to write it from and it does not exist yet. The other AI documents live in
+    // the viewer's "AI 문서".
+    const hasFinalDoc = !!state.currentAnalysis?.isFinalMinutes;
+    if (isAiAvailable() && transcript.length > 0 && !hasFinalDoc) {
+      saveBtn.textContent = t('end_meeting.save_and_generate');
+      saveBtn.onclick = () => emit('minutes:saveAndGenerate');
+    }
+    actions.append(cancelBtn, saveBtn);
+  }
 
   // Re-enable form inputs
   const body = $('#endMeetingModal .modal-body');

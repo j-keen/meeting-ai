@@ -95,7 +95,13 @@ function buildSheet() {
         <p class="mat-desc"></p>
       </div>
       <textarea class="mat-textarea" id="materialsText" rows="10"></textarea>
-      <div class="mat-meta"><span class="mat-count"></span></div>
+      <div class="mat-meta">
+        <label class="btn btn-sm mat-file-btn">
+          <span class="mat-file-label"></span>
+          <input type="file" class="a11y-visually-hidden mat-file-input" accept=".txt,.md,.csv,.json,.html,.xml,.log,.yaml,.yml">
+        </label>
+        <span class="mat-count"></span>
+      </div>
       <div class="mat-actions">
         <button type="button" class="btn mat-remove" hidden></button>
         <span class="mat-spacer"></span>
@@ -113,6 +119,23 @@ function buildSheet() {
     sheet.querySelector('.mat-save').disabled = !n;
   };
   ta.addEventListener('input', count);
+  // A text file (syllabus, agenda) fills the textarea; saving it works like a paste.
+  sheet.querySelector('.mat-file-input').addEventListener('change', (e) => {
+    const input = /** @type {HTMLInputElement} */ (e.target);
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const text = String(reader.result || '');
+      ta.value = ta.value.trim() ? `${ta.value.trim()}
+
+${text}` : text;
+      count();
+      ta.focus();
+    };
+    reader.readAsText(file);
+  });
   sheet.addEventListener('click', (e) => { if (e.target === sheet) closeSheet(); });
   sheet.querySelector('.mat-cancel').addEventListener('click', closeSheet);
   sheet.querySelector('.mat-remove').addEventListener('click', () => {
@@ -137,6 +160,7 @@ export function openMaterialsSheet(id = null) {
   sheet.querySelector('.mat-desc').textContent = t('materials.desc');
   const ta = sheet.querySelector('.mat-textarea');
   ta.placeholder = t('materials.placeholder');
+  sheet.querySelector('.mat-file-label').textContent = t('materials.from_file');
   ta.value = existing ? existing.text : '';
   sheet.querySelector('.mat-cancel').textContent = t('materials.cancel');
   sheet.querySelector('.mat-save').textContent = t(existing ? 'materials.update' : 'materials.save');

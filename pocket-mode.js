@@ -93,7 +93,8 @@ function build() {
   returnBtn.id = 'pocketReturn';
   returnBtn.className = 'btn pocket-return';
   returnBtn.hidden = true;
-  returnBtn.innerHTML = '<svg class="icon-16" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg><span class="pocket-return-label"></span>';
+  // The pocket overlay's own REC dot + a visible label, so it never reads as a theme toggle.
+  returnBtn.innerHTML = '<span class="pocket-rec-dot" aria-hidden="true"></span><span class="pocket-return-label"></span>';
   returnBtn.addEventListener('click', () => { peeked = false; sync(); });
   const bar = document.getElementById('bottomCenter');
   (bar || document.body).appendChild(returnBtn);
@@ -250,6 +251,8 @@ export function shouldShowPocket({ phase, oneOnOne, peeked: p }) {
 
 export function sync() {
   if (!root) return;
+  // 1:1 has no live analysis: styles.css hides 지금 분석 / 분석 스타일 변경 under this class.
+  document.documentElement.classList.toggle('session-one-on-one', state.phase !== 'idle' && isOneOnOneSession());
   const oneOnOne = state.phase === 'recording' && isOneOnOneSession();
   const show = shouldShowPocket({ phase: state.phase, oneOnOne, peeked });
   if (show && root.hidden) {

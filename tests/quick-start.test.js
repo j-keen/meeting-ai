@@ -102,7 +102,7 @@ describe('in-recording type switch', () => {
     expect(document.querySelector('#meetingTitleInput').value).toBe('9월 27일 회의');
     expect(state.minutesPromptConfig.docKind).toBe(''); // final document follows the type again
     expect(events).toEqual([['type', { presetId: 'meeting', type: 'meeting' }], ['rerun']]);
-    expect(loadSettings().startPresetId).toBe('meeting');
+    expect(loadSettings().startPresetId).toBe('lecture'); // a one-off switch keeps the start screen's chip
     expect(document.querySelector('#sessionTypeChip').hidden).toBe(false);
     expect(document.querySelector('.session-type-chip-label').textContent).toBe('회의');
   });

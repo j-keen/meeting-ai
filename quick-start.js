@@ -72,7 +72,7 @@ export function presetConfig(id, date = new Date()) {
  * context, memo hint) and remember it for next time. Every channel is written, so no
  * earlier style leaks into this session.
  */
-export function applyPresetConfig(config) {
+export function applyPresetConfig(config, { remember = true } = {}) {
   const s = state.settings;
   s.meetingPreset = config.meetingType;
   s.customPrompt = config.analysisPrompt;
@@ -88,7 +88,8 @@ export function applyPresetConfig(config) {
       chatPresets: s.chatPresets,
       meetingContext: config.baseContext || '',
       activeQuickPreset: s.activeQuickPreset,
-      startPresetId: config.presetId,
+      // A mid-session type switch is a one-off: it must not change the start screen's chip.
+      ...(remember ? { startPresetId: config.presetId } : {}),
     });
   } catch { /* storage unavailable: applies to this session only */ }
   const ph = $('#memoPlaceholder');
@@ -283,7 +284,7 @@ export function switchSessionType(id) {
     context = oldBase && current.includes(oldBase) ? current.replace(oldBase, config.baseContext) : current;
   }
   const wasProvisional = state.provisionalTitle && state.meetingTitle === state.provisionalTitle;
-  applyPresetConfig({ ...config, context });
+  applyPresetConfig({ ...config, context }, { remember: false });
 
   if (wasProvisional) {
     state.meetingTitle = state.provisionalTitle = provisionalTitle(config.name, new Date(state.meetingStartTime || Date.now()), getAiLanguage() === 'ko' ? 'ko' : 'en');

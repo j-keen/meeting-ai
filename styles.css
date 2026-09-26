@@ -2644,6 +2644,38 @@ body.bar-compact .bottom-overflow-menu .bottom-divider {
   color: var(--text-secondary);
 }
 
+/* Phone: the 3-column viewer stacks into one scrolling page — 문서 first, then 녹취록,
+   then AI 채팅. Timeline, linked meetings, badges and the 불러오기 caption are desktop-only. */
+@media (max-width: 760px) {
+  #viewerModal .viewer-header { flex-wrap: wrap; row-gap: 6px; }
+  #viewerModal .viewer-header-left { order: 1; }
+  #viewerModal .viewer-header-right { order: 2; margin-left: auto; }
+  #viewerModal .viewer-header-center { order: 3; flex: 1 1 100%; justify-content: flex-start; }
+  #viewerModal .viewer-header-center h3 { flex: 1; min-width: 0; font-size: var(--fs-lg); }
+  #viewerModal .viewer-badges,
+  #viewerModal .viewer-load-hint,
+  #viewerModal .viewer-linked-meetings,
+  #viewerModal .viewer-timeline { display: none; }
+  #viewerModal .viewer-body { overflow-y: auto; }
+  #viewerModal .viewer-main { overflow: visible; flex: none; }
+  #viewerModal .viewer-meta { gap: 4px 12px; padding: 10px 16px; }
+  #viewerModal .viewer-columns { flex-direction: column; overflow: visible; flex: none; }
+  #viewerModal .viewer-analysis { order: 1; }
+  #viewerModal .viewer-transcript { order: 2; border-top: 1px solid var(--border-light); }
+  #viewerModal .viewer-chat { order: 3; border-left: none; border-top: 1px solid var(--border-light); }
+  #viewerModal .viewer-transcript::before {
+    content: attr(data-title);
+    display: block;
+    font-size: var(--fs-base);
+    font-weight: 600;
+    margin: 0 0 8px;
+    color: var(--text-secondary);
+  }
+  #viewerModal .viewer-transcript,
+  #viewerModal .viewer-analysis,
+  #viewerModal .viewer-chat { flex: none; max-height: none; overflow: visible; padding: 14px 16px; }
+}
+
 /* ===== Inbox Button & Badge ===== */
 .inbox-btn { position: relative; }
 .inbox-badge {
@@ -4315,6 +4347,27 @@ body.bar-compact .bottom-overflow-menu .bottom-divider {
   padding: 12px 16px;
   border-radius: var(--radius-md);
 }
+
+/* Save sheet: only the title shows until "일시 · 장소 · 참석자 · 태그 ▾" is tapped (recording.js). */
+.end-meeting-more-toggle {
+  align-self: flex-start;
+  margin-top: 10px;
+  min-height: 40px;
+  padding: 8px 14px;
+  border: 1px dashed var(--border-color);
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+.end-meeting-more-toggle:hover { color: var(--text-primary); border-color: var(--text-muted); }
+#endMeetingModal.show-details .end-meeting-more-toggle { display: none; }
+#endMeetingModal:not(.show-details) .modal-large { min-height: 0; }
+#endMeetingModal:not(.show-details) .end-meeting-two-column { grid-template-columns: 1fr; }
+#endMeetingModal:not(.show-details) .end-meeting-column-secondary,
+#endMeetingModal:not(.show-details) .end-meeting-column-primary > .end-meeting-section:not(.end-meeting-title-section) { display: none; }
 
 /* ===== 2-Column Layout for End Meeting Modal ===== */
 .end-meeting-two-column {
@@ -9328,6 +9381,10 @@ body.is-paused .rec-live-timer { color: var(--text-secondary); }
   cursor: pointer;
 }
 .session-type-chip[hidden] { display: none; }
+/* Phone: timer + "강의 ▾" + a 50px title input do not fit; the title is set in the save sheet. */
+@media (max-width: 600px) {
+  .session-type-chip:not([hidden]) ~ .meeting-title-input { display: none !important; }
+}
 .session-type-chip:hover { border-color: var(--accent); }
 .session-type-chip-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .session-type-chip svg { width: 14px; height: 14px; flex-shrink: 0; color: var(--text-muted); }
@@ -9400,6 +9457,8 @@ body.is-paused .rec-live-timer { color: var(--text-secondary); }
 }
 .pocket-mode[hidden] { display: none; }
 html.pocket-active, html.pocket-active body { overflow: hidden; }
+html.session-one-on-one #btnAnalyzeNow,
+html.session-one-on-one #btnPromptSettings { display: none; }
 .pocket-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .pocket-rec { display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-md); min-width: 0; }
 .pocket-type { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -9522,10 +9581,18 @@ html.pocket-active, html.pocket-active body { overflow: hidden; }
 [data-theme="dark"] .pocket-return { background: #e6e6ee; color: #111116; }
 [data-theme="dark"] .pocket-return:hover { background: #fff; color: #000; }
 @media (max-width: 480px) {
-  .pocket-return { padding: 6px 10px; }
-  .pocket-return-label { display: none; }
+  .pocket-return { padding: 6px 12px; min-height: 40px; }
+  /* Make room for "● 포켓 모드": the header pill already shows the timer. */
+  #bottomCenter:has(#pocketReturn:not([hidden])) #recLiveStatus { display: none; }
 }
 .pocket-return[hidden] { display: none; }
+/* Toasts over the near-black pocket overlay take its dim styling instead of a white card. */
+html.pocket-active .toast {
+  background: #111116;
+  color: #9d9daa;
+  border-color: #2a2a33;
+  box-shadow: none;
+}
 @media (min-width: 900px) {
   .pocket-mode { padding-left: 32px; padding-right: 32px; }
 }
@@ -9536,7 +9603,9 @@ html.pocket-active, html.pocket-active body { overflow: hidden; }
 
 /* ===== 자료 붙이기 (session-materials.js) ===== */
 .icon-14 { width: 14px; height: 14px; flex-shrink: 0; }
-.mat-paste-btn { display: inline-flex; align-items: center; gap: 4px; }
+.mat-paste-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 8px 12px; font-size: var(--fs-sm); }
+.mat-file-btn { position: relative; cursor: pointer; }
+.mat-file-btn:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .mat-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
 .mat-chips[hidden] { display: none; }
 .mat-chip {
@@ -9603,7 +9672,7 @@ html.pocket-active, html.pocket-active body { overflow: hidden; }
   outline: none;
 }
 .mat-textarea:focus { border-color: var(--accent); }
-.mat-meta { min-height: 1.2em; font-size: var(--fs-xs); color: var(--text-muted); }
+.mat-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 1.2em; font-size: var(--fs-xs); color: var(--text-muted); }
 .mat-actions { display: flex; align-items: center; gap: 8px; }
 .mat-spacer { flex: 1; }
 .mat-actions .btn { min-height: 40px; }
@@ -9613,3 +9682,7 @@ html.pocket-active, html.pocket-active body { overflow: hidden; }
   .mat-sheet { max-width: none; border-radius: var(--radius-lg) var(--radius-lg) 0 0; padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 16px); }
   .mat-textarea { min-height: 38vh; font-size: 16px; }
 }
+
+/* AI 프리셋 만들기: one-tap confirmation under a reply (prompt-builder.js) */
+.pb-quick-replies { display: flex; justify-content: flex-start; margin: 4px 0 8px; }
+.pb-quick-reply { min-height: 40px; padding: 8px 16px; border-radius: var(--radius-full); }

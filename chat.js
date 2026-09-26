@@ -104,7 +104,7 @@ export function initChat() {
   const savedDraft = localStorage.getItem(CHAT_DRAFT_KEY);
   if (savedDraft) { input.value = savedDraft; autoResizeChat(input); }
 
-  fileInput.addEventListener('change', (e) => {
+  fileInput?.addEventListener('change', (e) => {
     const file = e.target.files[0];
     if (!file) return;
     if (!isAllowedFile(file)) {

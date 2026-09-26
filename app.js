@@ -36,6 +36,7 @@ import { showLauncherModal } from './launcher.js';
 import { openCompareModal, runCompareAnalysis, applyComparePromptAsDefault } from './compare.js';
 import { initPromptBuilder } from './prompt-builder.js';
 import { initQuickStart, applyPresetConfig, updateSessionTypeChip } from './quick-start.js';
+import { isOneOnOneSession } from './session-type.js';
 import { initDocGenerator, openDocGenerator } from './doc-generator.js';
 import { initDeepSetup } from './deep-setup.js';
 import { initPromptAdjuster } from './prompt-adjuster.js';
@@ -49,6 +50,7 @@ import {
   runCorrection, resetMeeting, getElapsedTimeStr, regenerateMinutes, isAnalysisRunning,
   checkDraftRecovery, generateFinalMeetingMinutes, showSaveFooterWithMinutesReady,
   clearDraftRecovery, saveActiveSession, loadMeeting, adoptImport, markEnded,
+  autoDownloadAudioIfEnabled,
 } from './recording.js';
 import { initImportTranscript, openImportModal } from './import-transcript.js';
 import { initAudioDB, cleanupOldAudio, deleteRecording } from './audio-recorder.js';
@@ -221,9 +223,8 @@ function init() {
   $('#btnSetDefaultA')?.addEventListener('click', () => applyComparePromptAsDefault($('#compareTextA').value));
   $('#btnSetDefaultB')?.addEventListener('click', () => applyComparePromptAsDefault($('#compareTextB').value));
 
-  // Demo data — only exposed on localhost or with ?demo in the URL, never in production
-  const isDemoAllowed = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)
-    || new URLSearchParams(location.search).has('demo');
+  // Demo data — developer-only: exposed with ?demo in the URL, never by default
+  const isDemoAllowed = new URLSearchParams(location.search).has('demo');
   if (isDemoAllowed) {
     $('#btnLoadDemo').hidden = false;
     $('#btnLoadDemo2').hidden = false;
@@ -635,11 +636,18 @@ function init() {
   on('settings:close', tryCloseSettings);
 
   // Meeting view/delete/export
-  on('meeting:view', ({ id }) => {
+  on('meeting:view', ({ id, from }) => {
     const meeting = getMeeting(id);
     if (meeting) {
       renderMeetingViewer(meeting);
-      $('#viewerModal').hidden = false;
+      const viewer = $('#viewerModal');
+      // Remember the origin across prev/next navigation; a fresh open from 기록 resets it.
+      if (from) viewer.dataset.origin = from;
+      else if (viewer.hidden) delete viewer.dataset.origin;
+      viewer.hidden = false;
+      // Opened from 최근: × goes back to the start screen, so "← 목록" would mislead.
+      const back = $('#btnViewerBack');
+      if (back) back.hidden = viewer.dataset.origin === 'launcher';
       $('#historyModal').hidden = true;
     }
   });
@@ -823,7 +831,8 @@ function init() {
     refreshTermVariants();
     await startRecording();
     updateSessionTypeChip();
-    if (state.phase === 'recording') showToast(t('qp.applied', { name: config.name }), 'success');
+    // 1:1 opens the pocket overlay, whose header already says "1:1 대화 · 녹음 중".
+    if (state.phase === 'recording' && !isOneOnOneSession()) showToast(t('qp.applied', { name: config.name }), 'success');
   });
 
   // Deep Setup complete — merge prompt-builder + meeting-prep config and start
@@ -1485,6 +1494,7 @@ function renderMinutesInViewer() {
   const markdown = state.currentAnalysis?.markdown || '';
 
   renderMinutesBlocks(content, markdown);
+  content.scrollTop = 0; // streaming left it at the bottom; the reader starts at the title
 
   // Show generated model badge
   const badge = $('#minutesGeneratedBadge');
@@ -1508,9 +1518,15 @@ function renderMinutesInViewer() {
 // "Generate minutes" button (recording.js) emits 'minutes:generate'.
 function initMinutesModelModal() {
   on('minutes:generate', () => { startMinutesGeneration(); });
+  // The save sheet's single primary action: persist, then write the final document in the
+  // preview. The meeting is saved (markEnded + autoSave) before the document request starts.
+  on('minutes:saveAndGenerate', async () => {
+    await startMinutesGeneration({ closeSaveSheet: true });
+    autoDownloadAudioIfEnabled().catch(() => {});
+  });
 }
 
-async function startMinutesGeneration() {
+async function startMinutesGeneration({ closeSaveSheet = false } = {}) {
   // 1. Collect metadata from save modal
   state.meetingTitle = ($('#endMeetingTitle')?.value || '').trim();
   state.meetingLocation = ($('#endMeetingLocation')?.value || '').trim();
@@ -1528,6 +1544,7 @@ async function startMinutesGeneration() {
   }
 
   // 3. Open viewer with loading (early, before async ops)
+  if (closeSaveSheet) $('#endMeetingModal').hidden = true;
   openMinutesPreviewWithLoading();
 
   // 4. Correction pass over lines no earlier pass reviewed (parallel batches, with progress)

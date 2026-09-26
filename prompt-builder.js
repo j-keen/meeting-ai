@@ -121,6 +121,21 @@ function showTypingIndicator() {
   return el;
 }
 
+/** One-tap "이대로 만들기" under a reply that asked for confirmation instead of a config. */
+function addQuickReply(container) {
+  if (!container) return;
+  const row = document.createElement('div');
+  row.className = 'pb-quick-replies';
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'btn btn-primary btn-sm pb-quick-reply';
+  btn.textContent = t('pb.quick_make');
+  btn.addEventListener('click', () => sendUserMessage(t('pb.quick_make_msg')));
+  row.appendChild(btn);
+  container.appendChild(row);
+  container.scrollTop = container.scrollHeight;
+}
+
 // ===== View Switching =====
 function switchView(view) {
   currentView = view;
@@ -281,6 +296,7 @@ function buildRequest() {
 async function sendUserMessage(text) {
   if (!text.trim() || isStreaming) return;
 
+  document.querySelectorAll('#pbMessages .pb-quick-replies').forEach(el => el.remove());
   addUserMessage(text);
   builderHistory.push({ role: 'user', text });
 
@@ -337,6 +353,8 @@ async function sendUserMessage(text) {
       generatedConfig = config;
       renderPreview();
       switchView('preview');
+    } else {
+      addQuickReply(container);
     }
   } catch (err) {
     if (typingEl && typingEl.parentNode) typingEl.remove();
