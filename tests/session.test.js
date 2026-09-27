@@ -342,6 +342,18 @@ describe('late finals (Android background service)', () => {
     expect(state.transcript[2].nseq).toBeUndefined();
   });
 
+  it('a service line already in the meeting is never added twice (old + new engine flush)', () => {
+    const oldEngine = buildSttCallbacks({ withStream: false });
+    const newEngine = buildSttCallbacks({ withStream: false });
+    newEngine.onFinal('flushed a', T0, 8);
+    newEngine.onFinal('flushed b', T0, 9);
+    oldEngine.onFinal('flushed a', T0, 8); // the torn-down engine's post-stop drain
+    oldEngine.onFinal('flushed b', T0, 9);
+    oldEngine.onFinal('no seq', T0);
+    oldEngine.onFinal('no seq', T0); // engines without seq are untouched
+    expect(state.transcript.map(l => l.text)).toEqual(['flushed a', 'flushed b', 'no seq', 'no seq']);
+  });
+
   it('the session handed to engines knows the meeting and the highest seq already shown', async () => {
     await start();
     state.transcript.push({ id: 'a', text: 'x', timestamp: T0, nseq: 12 }, { id: 'b', text: 'y', timestamp: T0 });
@@ -358,6 +370,21 @@ describe('late finals (Android background service)', () => {
     buildSttCallbacks({ withStream: false }).onFatalError('android-service', 'user-stopped');
     await vi.advanceTimersByTimeAsync(10);
     expect(state.phase).toBe('paused');
+  });
+
+  it('a notification stop waits for the stopped engine to settle before saving', async () => {
+    let saved = null;
+    const autoSave = vi.fn(() => { saved = state.transcript.map(l => l.text); });
+    configureSession({ autoSave });
+    await start();
+    const cbs = buildSttCallbacks({ withStream: false });
+    const settled = new Promise((resolve) => setTimeout(() => { cbs.onFinal('last words', T0, 1); resolve(); }, 2000));
+    cbs.onFatalError('android-service', 'user-stopped', settled);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(state.phase).toBe('paused');
+    expect(autoSave).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(saved).toEqual(['last words']);
   });
 
   it('pause waits for the engine to hand over its last lines before saving', async () => {

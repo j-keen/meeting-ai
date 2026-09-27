@@ -33,7 +33,6 @@ import java.io.File;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Locale;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -50,13 +49,20 @@ import java.util.concurrent.atomic.AtomicInteger;
  * Finals go to the session's FinalsLog first, then to the page (RecorderHub). One capture
  * run per start; pause on the page = stop here (the session folder stays), resume = start.
  * Must be started while the app is in the foreground (Android 14 while-in-use rule).
+ *
+ * If the OS kills the process mid-meeting (Samsung "sleeping apps", low memory), the START
+ * intent is redelivered (START_REDELIVER_INTENT) and the same session resumes; where Android
+ * refuses a background restart of a microphone service, a high-priority "recording stopped"
+ * notification tells the owner instead of the meeting silently ending.
  */
 public class RecorderService extends Service {
     private static final String TAG = "BgRecorder";
     static final String ACTION_START = "com.jkeen.meetingai.recorder.START";
     static final String ACTION_STOP = "com.jkeen.meetingai.recorder.STOP"; // notification "Stop"
     private static final String CHANNEL_ID = "recording";
+    private static final String ALERT_CHANNEL_ID = "recording_alert";
     private static final int NOTIFICATION_ID = 4201;
+    private static final int ALERT_NOTIFICATION_ID = 4202;
     static final int SAMPLE_RATE = 24000;
     private static final int CHUNK_BYTES = SAMPLE_RATE * 2 / 10; // 100 ms
     private static final int AAC_BITRATE = 32000;
@@ -95,7 +101,6 @@ public class RecorderService extends Service {
     private volatile RealtimeTranscriber stt;
     private PowerManager.WakeLock wakeLock;
     private ConnectivityManager.NetworkCallback netCallback;
-    private final Runnable notificationTick = this::tickNotification;
     private final AtomicInteger pendingStarts = new AtomicInteger(); // start intents not yet begun
     private int lastStartId;
 
@@ -118,6 +123,8 @@ public class RecorderService extends Service {
             stopAll(null, "user"); // the page (if any) pauses the meeting when it hears this
             return START_NOT_STICKY;
         }
+        // The process was killed while this start was live: the system hands it back.
+        boolean redelivered = (flags & START_FLAG_REDELIVERY) != 0;
         if (intent == null || !ACTION_START.equals(intent.getAction())) {
             // Restarted by the system without the page: we have no session to continue.
             if (!capturing) stopSelf();
@@ -132,23 +139,33 @@ public class RecorderService extends Service {
         p.record = intent.getBooleanExtra("record", true);
         p.elapsedBaseMs = intent.getLongExtra("elapsedBaseMs", 0);
         p.seqFloor = intent.getLongExtra("seqFloor", 0);
+        if (redelivered) {
+            long sentAt = intent.getLongExtra("sentAt", 0);
+            if (sentAt > 0) p.elapsedBaseMs += Math.max(0, System.currentTimeMillis() - sentAt);
+            Log.w(TAG, "process was killed during session " + p.sessionId + "; resuming");
+        }
         try {
             int type = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE : 0;
-            ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification(p.elapsedBaseMs, "connecting", false), type);
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification(System.currentTimeMillis() - p.elapsedBaseMs, "connecting", false), type);
         } catch (RuntimeException e) {
-            // Android 14+: no mic permission, or not started from the foreground.
-            Log.w(TAG, "startForeground refused", e);
-            RecorderHub.state(p.sessionId, "fatal", String.valueOf(e.getMessage()), "fgs_denied");
+            // Android 12+/14+: not started from the foreground (ForegroundServiceStartNotAllowed-
+            // Exception), or no while-in-use mic access (SecurityException).
+            Log.w(TAG, "startForeground refused" + (redelivered ? " on restart" : ""), e);
+            if (redelivered) postInterrupted();
+            else RecorderHub.state(p.sessionId, "fatal", String.valueOf(e.getMessage()), "fgs_denied");
             if (!capturing) stopSelf();
             return START_NOT_STICKY;
         }
+        if (redelivered) cancelInterrupted();
         lastStartId = startId;
         pendingStarts.incrementAndGet();
         control.execute(() -> {
             pendingStarts.decrementAndGet();
             begin(p);
         });
-        return START_NOT_STICKY;
+        // Redelivered after a process death until stopSelfResult() retires it (page pause/stop,
+        // notification Stop, fatal error).
+        return START_REDELIVER_INTENT;
     }
 
     @Override
@@ -157,7 +174,6 @@ public class RecorderService extends Service {
         RealtimeTranscriber s = stt;
         if (s != null) s.stop(0, null);
         stt = null;
-        main.removeCallbacks(notificationTick);
         releaseWakeLock();
         unregisterNetwork();
         control.shutdown();
@@ -208,6 +224,8 @@ public class RecorderService extends Service {
                 RecorderHub.state(sid, "fatal", message, code);
                 stopAll(null, code);
             }
+
+            @Override public void onLog(String message) { Log.i(TAG, message); }
         });
         stt = t;
         connState = "connecting";
@@ -218,8 +236,7 @@ public class RecorderService extends Service {
         audioThread.setPriority(Thread.MAX_PRIORITY);
         audioThread.start();
         registerNetwork();
-        main.removeCallbacks(notificationTick);
-        main.post(notificationTick);
+        main.post(this::tickNotificationOnce);
     }
 
     /** Stop capture, flush transcripts (≤ flushMs), finish the run file. */
@@ -258,7 +275,6 @@ public class RecorderService extends Service {
                 // the service (and its foreground state) alive.
                 main.post(() -> {
                     if (pendingStarts.get() > 0 || capturing) return;
-                    main.removeCallbacks(notificationTick);
                     ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE);
                     stopSelfResult(lastStartId);
                 });
@@ -437,32 +453,63 @@ public class RecorderService extends Service {
         NotificationChannel ch = new NotificationChannel(CHANNEL_ID, getString(R.string.bg_channel_name), NotificationManager.IMPORTANCE_LOW);
         ch.setShowBadge(false);
         ch.setSound(null, null);
+        NotificationChannel alert = new NotificationChannel(ALERT_CHANNEL_ID, getString(R.string.bg_alert_channel_name), NotificationManager.IMPORTANCE_HIGH);
+        alert.setShowBadge(true);
         NotificationManager nm = getSystemService(NotificationManager.class);
-        if (nm != null) nm.createNotificationChannel(ch);
+        if (nm != null) {
+            nm.createNotificationChannel(ch);
+            nm.createNotificationChannel(alert);
+        }
     }
 
-    private void tickNotification() {
-        if (!capturing) return;
-        tickNotificationOnce();
-        main.postDelayed(notificationTick, 1000);
-    }
-
+    /**
+     * Re-post the ongoing notification: only on a state change (connected / reconnecting) and
+     * on start. The elapsed time is a chronometer that SystemUI counts by itself.
+     */
     private void tickNotificationOnce() {
         if (!capturing) return;
-        long elapsed = elapsedBaseMs + (System.currentTimeMillis() - captureStartedAt);
+        long base = captureStartedAt - elapsedBaseMs;
         NotificationManager nm = getSystemService(NotificationManager.class);
         try {
-            if (nm != null) nm.notify(NOTIFICATION_ID, buildNotification(elapsed, connState, true));
+            if (nm != null) nm.notify(NOTIFICATION_ID, buildNotification(base, connState, true));
         } catch (RuntimeException ignored) { /* notifications blocked: the service still runs */ }
     }
 
-    private Notification buildNotification(long elapsedMs, String state, boolean silent) {
+    private PendingIntent openAppIntent() {
         Intent open = new Intent(this, MainActivity.class)
             .setAction(Intent.ACTION_MAIN)
             .addCategory(Intent.CATEGORY_LAUNCHER)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-        PendingIntent pi = PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        String title = getString(R.string.app_name) + " · " + getString(R.string.bg_recording) + " " + formatElapsed(elapsedMs);
+        return PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+    }
+
+    /** The OS killed us and refused the restart: tell the owner loudly (not an ongoing notice). */
+    private void postInterrupted() {
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        if (nm == null) return;
+        Notification n = new NotificationCompat.Builder(this, ALERT_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_mic)
+            .setContentTitle(getString(R.string.bg_interrupted_title))
+            .setContentText(getString(R.string.bg_interrupted_text))
+            .setStyle(new NotificationCompat.BigTextStyle().bigText(getString(R.string.bg_interrupted_text)))
+            .setContentIntent(openAppIntent())
+            .setAutoCancel(true)
+            .setCategory(NotificationCompat.CATEGORY_ERROR)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setShowWhen(true)
+            .build();
+        try { nm.notify(ALERT_NOTIFICATION_ID, n); } catch (RuntimeException e) { Log.w(TAG, "cannot post the interruption notice", e); }
+    }
+
+    private void cancelInterrupted() {
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        try { if (nm != null) nm.cancel(ALERT_NOTIFICATION_ID); } catch (RuntimeException ignored) { /* nothing posted */ }
+    }
+
+    /** @param baseWallMs wall time the meeting's elapsed clock counts from (chronometer base) */
+    private Notification buildNotification(long baseWallMs, String state, boolean silent) {
+        PendingIntent pi = openAppIntent();
+        String title = getString(R.string.app_name) + " · " + getString(R.string.bg_recording);
         int textRes;
         switch (state) {
             case "connected": textRes = R.string.bg_state_connected; break;
@@ -480,16 +527,13 @@ public class RecorderService extends Service {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(silent)
-            .setShowWhen(false)
+            .setWhen(baseWallMs)
+            .setShowWhen(true)
+            .setUsesChronometer(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .build();
-    }
-
-    static String formatElapsed(long ms) {
-        long s = Math.max(0, ms / 1000);
-        return String.format(Locale.US, "%02d:%02d:%02d", s / 3600, (s / 60) % 60, s % 60);
     }
 
     private static String orDefault(String v, String d) {

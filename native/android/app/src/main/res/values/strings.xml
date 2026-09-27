@@ -12,4 +12,7 @@
     <string name="bg_state_connected">Live transcription on · tap to open</string>
     <string name="bg_state_reconnecting">Reconnecting… (audio is still being recorded)</string>
     <string name="bg_action_stop">Stop</string>
+    <string name="bg_alert_channel_name">Recording interrupted</string>
+    <string name="bg_interrupted_title">Recording stopped</string>
+    <string name="bg_interrupted_text">The phone closed Meeting AI in the background. Open the app to continue recording.</string>
 </resources>

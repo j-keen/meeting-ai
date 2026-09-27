@@ -123,7 +123,8 @@ public class BackgroundRecorderPlugin extends Plugin implements RecorderHub.Sink
             .putExtra("personalKey", call.getString("personalKey", ""))
             .putExtra("record", Boolean.TRUE.equals(call.getBoolean("record", true)))
             .putExtra("elapsedBaseMs", longOf(call, "elapsedBaseMs"))
-            .putExtra("seqFloor", longOf(call, "seqFloor"));
+            .putExtra("seqFloor", longOf(call, "seqFloor"))
+            .putExtra("sentAt", System.currentTimeMillis()); // a redelivered start adds the time since
         RecorderService s = RecorderService.get();
         boolean attached = s != null && s.isCapturing() && sessionId.equals(s.getSessionId());
         try {

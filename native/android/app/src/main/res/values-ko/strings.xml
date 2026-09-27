@@ -6,4 +6,7 @@
     <string name="bg_state_connected">실시간 전사 중 · 눌러서 열기</string>
     <string name="bg_state_reconnecting">다시 연결 중… (녹음은 계속됩니다)</string>
     <string name="bg_action_stop">종료</string>
+    <string name="bg_alert_channel_name">녹음 중단 알림</string>
+    <string name="bg_interrupted_title">녹음이 중단되었습니다</string>
+    <string name="bg_interrupted_text">휴대폰이 백그라운드에서 Meeting AI를 종료했습니다. 앱을 열어 이어서 녹음하세요.</string>
 </resources>

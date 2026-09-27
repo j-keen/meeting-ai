@@ -168,7 +168,8 @@ export function createAndroidServiceEngine({
   async function verifyRunning() {
     const st = await plugin.getStatus().catch(() => null);
     if (!active || paused || stopping || dead) return;
-    if (!(st?.running && st.sessionId === sid)) giveUp('', 'service');
+    // Tell the owner: the session restarts the service, but what was said meanwhile is gone.
+    if (!(st?.running && st.sessionId === sid)) giveUp(t('android.service_gap'), 'service');
   }
 
   function subscribe() {
@@ -294,8 +295,6 @@ export function createAndroidServiceEngine({
         onFatalError?.('android-service', 'permanent');
         return { started: false };
       }
-      await maybeAskBatteryExemption(plugin, confirm).catch(() => {});
-      if (!active) return { started: false };
       subscribe();
       try {
         await startService();
@@ -309,6 +308,9 @@ export function createAndroidServiceEngine({
       }
       if (!active) { settle(); return { started: false }; }
       drain(); // re-attached to a running session (page reload): catch up at once
+      // Only now: the battery page takes the app out of the foreground, and Android 12+ does
+      // not let a background app start a foreground service. Once started it keeps running.
+      maybeAskBatteryExemption(plugin, confirm).catch(() => {});
       return { started: true };
     },
 
@@ -347,7 +349,9 @@ export function createAndroidServiceEngine({
       paused = false;
       // A paused engine already stopped the service and imported its runs.
       const done = wasPaused ? importRuns() : settle();
-      return Promise.resolve(done).finally(unsubscribe);
+      // After the last lines are handed over, a stopped engine never delivers again (its
+      // replacement owns the session now).
+      return Promise.resolve(done).finally(() => { unsubscribe(); cb = {}; });
     },
   };
 }

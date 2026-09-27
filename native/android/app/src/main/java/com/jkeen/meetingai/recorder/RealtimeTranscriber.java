@@ -43,7 +43,9 @@ import okio.ByteString;
  *  - Sessions are rotated before the server's max session length, at a quiet moment, with
  *    the old socket kept open until its pending transcripts arrive.
  *  - It never gives up while running: backoff 1-5 s, then every 30 s, and immediately when
- *    the network comes back. Only a missing server key / rejected personal key is fatal.
+ *    the network comes back; 2-5 min when the socket keeps failing although tokens are
+ *    minted, and a hold after repeated 429s from the token endpoint. Only a missing server
+ *    key / rejected personal key is fatal.
  *
  * Pure Java (OkHttp + org.json) so it runs in JVM tests. All state lives on one thread.
  */
@@ -55,6 +57,8 @@ public final class RealtimeTranscriber {
         void onState(String state, String detail);
         /** no_key | unauthorized: retrying cannot help. */
         void onFatal(String code, String message);
+        /** Diagnostics for logcat (session limits etc.). */
+        default void onLog(String message) { }
     }
 
     public static final class Config {
@@ -72,7 +76,21 @@ public final class RealtimeTranscriber {
 
     static final int BYTES_PER_MS = 48; // 24 kHz, 16-bit mono
     static final long NONE = Long.MIN_VALUE;
-    private static final long MAX_QUEUED_BYTES = 2L * 1024 * 1024; // ~40 s stuck in the socket
+    // Frames stuck in the socket before we call the network stalled. A replay (<= MAX_REPLAY_MS,
+    // ~1 MB as base64 JSON) plus new audio (~64 KB/s) must fit with room to drain on a slow
+    // uplink; and it must stay above the limit for STALL_TICKS ticks in a row, not just once.
+    static final long MAX_QUEUED_BYTES = 6L * 1024 * 1024;
+    static final int STALL_TICKS = 3;
+    static final long MAX_REPLAY_MS = 15_000L;
+    // Reconnect pacing: once the socket keeps failing although tokens are minted fine (e.g. a
+    // firewall blocking wss://api.openai.com), slow down so we do not burn the server's per-IP
+    // token budget (60 / hour) for everyone behind the same NAT.
+    static final int WS_FAILS_BEFORE_SLOW = 5;
+    static final long SLOW_RETRY_MS = 2 * 60_000L;
+    static final long SLOWEST_RETRY_MS = 5 * 60_000L;
+    static final int RATE_LIMITS_BEFORE_HOLD = 3;
+    static final long SECRET_REUSE_MS = 60_000L;   // an unused ek_ secret is valid ~10 min
+    static final long MIN_TRUSTED_SESSION_MS = 20 * 60_000L; // shorter "expires_at" = the secret's, not the session's
     private static final MediaType JSON = MediaType.get("application/json; charset=utf-8");
 
     private final Config cfg;
@@ -88,6 +106,11 @@ public final class RealtimeTranscriber {
     private long replayFromWall = NONE;
     private int attempts;
     private int authFailures;
+    private int wsFailStreak;      // minted a secret but the socket never opened, in a row
+    private int rateLimitStreak;   // token endpoint said 429, in a row
+    private long holdUntil;        // no reconnect before this (rate limited)
+    private String spareSecret;    // minted, never used for an open socket
+    private long spareSecretAt;
     private int connIds;
     private boolean everConnected;
     private long nextRotationTry;
@@ -133,6 +156,7 @@ public final class RealtimeTranscriber {
     public void onNetworkAvailable() {
         post(() -> {
             if (stopped || current != null || connecting != null) return;
+            if (now() < holdUntil) return; // rate limited: a new network does not change that
             if (reconnectTask != null) { reconnectTask.cancel(false); reconnectTask = null; }
             attempts = 0;
             connect(false);
@@ -211,6 +235,16 @@ public final class RealtimeTranscriber {
     private void fetchSecret(Conn c) {
         String personal = cfg.personalKey == null ? "" : cfg.personalKey.trim();
         if (!personal.isEmpty()) { openSocket(c, personal); return; }
+        if (spareSecret != null && now() - spareSecretAt < SECRET_REUSE_MS) {
+            // The last attempt failed at the WebSocket stage: its secret was never used.
+            c.minted = true;
+            c.secret = spareSecret;
+            c.secretAt = spareSecretAt;
+            spareSecret = null;
+            openSocket(c, c.secret);
+            return;
+        }
+        spareSecret = null;
         JSONObject body = new JSONObject();
         try {
             body.put("model", cfg.model);
@@ -240,18 +274,37 @@ public final class RealtimeTranscriber {
         if (c != connecting) return;
         String value = null;
         String error = "";
+        long retryAfterS = 0;
         try {
             JSONObject o = new JSONObject(raw);
             value = o.optString("value", null);
             error = o.optString("error", "");
+            retryAfterS = o.optLong("retryAfter", 0);
         } catch (JSONException ignored) { /* html error page etc. */ }
-        if (code >= 200 && code < 300 && value != null && !value.isEmpty()) { openSocket(c, value); return; }
+        if (code >= 200 && code < 300 && value != null && !value.isEmpty()) {
+            rateLimitStreak = 0;
+            c.minted = true;
+            c.secret = value;
+            c.secretAt = now();
+            openSocket(c, value);
+            return;
+        }
         if (code == 404 || error.toLowerCase(java.util.Locale.ROOT).contains("not configured")) {
             connecting = null;
             listener.onFatal("no_key", error.isEmpty() ? "realtime token not configured" : error);
             return;
         }
-        if (code == 429) listener.onState("warning", "rate_limited");
+        if (code == 429) {
+            listener.onState("warning", "rate_limited");
+            if (++rateLimitStreak >= RATE_LIMITS_BEFORE_HOLD) {
+                // Every further mint would only keep the per-IP counter above the limit.
+                long hold = Math.min(60 * 60_000L, Math.max(SLOWEST_RETRY_MS, retryAfterS * 1000L));
+                holdUntil = now() + hold;
+                listener.onLog("token rate limited " + rateLimitStreak + "x: holding " + (hold / 1000) + " s");
+            }
+        } else {
+            rateLimitStreak = 0;
+        }
         connectFailed(c, "token HTTP " + code + (error.isEmpty() ? "" : ": " + error), false);
     }
 
@@ -281,6 +334,10 @@ public final class RealtimeTranscriber {
         c.expiresAt = c.openedAt + cfg.maxSessionMs;
         attempts = 0;
         authFailures = 0;
+        wsFailStreak = 0;
+        rateLimitStreak = 0;
+        holdUntil = 0;
+        spareSecret = null; // the secret is spent on this session
         c.sendRaw(sessionUpdate());
         Conn old = current;
         current = c;
@@ -290,7 +347,10 @@ public final class RealtimeTranscriber {
             old.retiredAt = now();
             retiring.add(old);
         } else if (replayFromWall != NONE) {
-            for (Chunk ch : ring) if (ch.wall + ch.durationMs() > replayFromWall) c.send(ch);
+            // A long outage: only the most recent MAX_REPLAY_MS (a slow uplink must not choke
+            // on a 30 s burst, which would stall the socket and start the same replay again).
+            long from = Math.max(replayFromWall, now() - MAX_REPLAY_MS);
+            for (Chunk ch : ring) if (ch.wall + ch.durationMs() > from) c.send(ch);
         }
         replayFromWall = NONE;
         everConnected = true;
@@ -321,6 +381,11 @@ public final class RealtimeTranscriber {
             listener.onFatal("unauthorized", why);
             return;
         }
+        if (c.minted && c.secret != null) {
+            // Token fine, socket not: count it, and keep the unused secret for the next try.
+            wsFailStreak++;
+            if (!auth) { spareSecret = c.secret; spareSecretAt = c.secretAt; }
+        }
         if (c.rotation && current != null) return; // the old session is still fine; tick retries later
         listener.onState("reconnecting", why);
         scheduleReconnect();
@@ -329,11 +394,19 @@ public final class RealtimeTranscriber {
     private void scheduleReconnect() {
         if (stopped || reconnectTask != null || connecting != null || current != null) return;
         attempts++;
-        long delay = attempts <= 5 ? attempts * 1000L : 30_000L;
+        long delay = reconnectDelay(attempts, wsFailStreak, holdUntil - now());
         reconnectTask = exec.schedule(() -> {
             reconnectTask = null;
             connect(false);
         }, delay, TimeUnit.MILLISECONDS);
+    }
+
+    /** Backoff: 1-5 s, then 30 s; 2-5 min once the socket keeps failing; never inside a hold. */
+    static long reconnectDelay(int attempts, int wsFailStreak, long holdLeftMs) {
+        long delay = attempts <= 5 ? attempts * 1000L : 30_000L;
+        if (wsFailStreak >= WS_FAILS_BEFORE_SLOW * 2) delay = Math.max(delay, SLOWEST_RETRY_MS);
+        else if (wsFailStreak >= WS_FAILS_BEFORE_SLOW) delay = Math.max(delay, SLOW_RETRY_MS);
+        return Math.max(delay, holdLeftMs);
     }
 
     private void tick() {
@@ -347,7 +420,8 @@ public final class RealtimeTranscriber {
         if (c == null) {
             if (connecting == null && reconnectTask == null) scheduleReconnect();
         } else if (c.open) {
-            if (c.ws != null && c.ws.queueSize() > MAX_QUEUED_BYTES) {
+            c.stalledTicks = c.ws != null && c.ws.queueSize() > MAX_QUEUED_BYTES ? c.stalledTicks + 1 : 0;
+            if (c.stalledTicks >= STALL_TICKS) {
                 c.ws.cancel(); // network stalled: frames pile up locally → onFailure → reconnect
             } else if (connecting == null) {
                 boolean hardDeadline = t >= c.expiresAt - 90_000L;
@@ -379,7 +453,14 @@ public final class RealtimeTranscriber {
             case "session.updated": {
                 JSONObject s = m.optJSONObject("session");
                 long exp = s != null ? s.optLong("expires_at", 0) : 0;
-                if (exp > 0) c.expiresAt = exp * 1000L;
+                long trusted = trustedExpiry(exp, c.openedAt);
+                if (!c.expiryLogged) {
+                    c.expiryLogged = true;
+                    listener.onLog("conn " + c.id + " " + type + " expires_at=" + exp
+                        + (exp > 0 ? " (" + ((exp * 1000L - c.openedAt) / 1000) + " s after open)" : "")
+                        + (trusted == NONE ? ", using maxSessionMs" : ""));
+                }
+                if (trusted != NONE) c.expiresAt = trusted;
                 break;
             }
             case "input_audio_buffer.speech_started":
@@ -445,6 +526,17 @@ public final class RealtimeTranscriber {
         }
     }
 
+    /**
+     * The session's hard end from session.created/updated expires_at (seconds), or NONE when
+     * absent or too close to be the session limit (then it is the client secret's expiry, and
+     * the configured maxSessionMs stays in force).
+     */
+    static long trustedExpiry(long expiresAtSec, long openedAtMs) {
+        if (expiresAtSec <= 0) return NONE;
+        long ms = expiresAtSec * 1000L;
+        return ms - openedAtMs < MIN_TRUSTED_SESSION_MS ? NONE : ms;
+    }
+
     // ===== Helpers =====
 
     private void post(Runnable r) {
@@ -497,6 +589,11 @@ public final class RealtimeTranscriber {
         final long startedAt = now();
         WebSocket ws;
         Call tokenCall;
+        boolean minted;          // secret came from the token endpoint
+        String secret;
+        long secretAt;
+        int stalledTicks;
+        boolean expiryLogged;
         boolean open;
         long openedAt;
         long expiresAt = Long.MAX_VALUE;

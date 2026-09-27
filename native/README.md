@@ -33,15 +33,28 @@ page (stt-android.js) ──start/stop/getFinals/listRuns/readRun──▶ Backg
 - **Right timestamps.** A final carries the wall-clock time its speech started
   (`speech_started.audio_start_ms` mapped back to capture time), not when it reached the page.
 - **Reconnects.** Backoff 1–5 s, then every 30 s, and immediately when the network comes back.
-  The last 30 s of audio are kept and replayed from the start of the first unfinished utterance,
-  so a Wi-Fi ↔ LTE switch loses (almost) nothing. Sessions are rotated before the server's 60 min
-  limit at a quiet moment. A missing server key is the only fatal error.
+  The last 30 s of audio are kept and replayed (at most the last 15 s) from the start of the first
+  unfinished utterance, so a Wi-Fi ↔ LTE switch loses (almost) nothing. If tokens are minted but
+  the socket keeps failing (a firewall blocking `wss://api.openai.com`), retries slow to every
+  2–5 min and reuse a still-unused secret; after three 429s from `/api/realtime-token` it waits
+  for the server's `retryAfter`. Sessions are rotated before the server's 60 min limit at a quiet
+  moment (`adb logcat -s BgRecorder` logs the `expires_at` each session reports; values under
+  20 min are treated as the secret's expiry and ignored). A missing server key is the only fatal
+  error.
+- **Killed by the OS.** If the phone kills the app mid-meeting (Samsung *sleeping apps*, low
+  memory), Android redelivers the start and the same session resumes (lines keep their numbers).
+  Where Android refuses that background restart (Android 14+ microphone rules), a
+  "녹음이 중단되었습니다" notification asks the owner to open the app; the page also shows a toast
+  that part of the meeting may be missing when it notices the service is gone.
 - **Recording for diarization.** One file per run (pause/resume = new run). After a pause or at
   the end the page copies the runs into its IndexedDB recording (`audio-recorder.js` parts) and
   deletes them natively; `diarize.js` cuts fragmented MP4 without decoding (`audio-split.js`).
   Sessions left on the device are removed after 14 days.
-- Notification: "Meeting AI · 녹음 중 00:12:34", tap to open, **종료** to stop (the page then
-  pauses the meeting; resume in the app). Partial wake lock while recording.
+- Notification: "Meeting AI · 녹음 중" with a running clock (a SystemUI chronometer, re-posted
+  only when the connection state changes), tap to open, **종료** to stop (the page then pauses
+  the meeting; resume in the app). Partial wake lock while recording.
+- **No backups.** `allowBackup="false"` plus `data_extraction_rules.xml` keep transcripts and
+  recordings out of Google backup and device-to-device transfers (Smart Switch).
 
 ## Build the APK (Windows)
 
@@ -109,6 +122,13 @@ The web side is covered by `tests/stt-android.test.js` (fake plugin) in the root
 3. The app asks once to ignore **battery optimization** — allow it. On Samsung also check
    Settings → Battery → Background usage limits → *Never sleeping apps* → add Meeting AI.
 4. Lock the screen: the notification keeps counting and lines appear when you come back.
+
+**The app has its own storage.** Its WebView is separate from Chrome, so the first launch looks
+like a fresh install: no meeting history, default settings, not signed in. Sign in (cloud sync)
+and re-enter settings / personal API keys once in the app. Meetings recorded in Chrome stay in
+Chrome and meetings recorded in the app stay in the app — move them with backup/export → import,
+or use cloud sync. Nothing is included in Google backup or Smart Switch, so export or sync before
+changing phones.
 
 The web changes (`stt-android.js` and friends) must be deployed to Vercel for the app to use the
 background service; until then the app behaves like the website.

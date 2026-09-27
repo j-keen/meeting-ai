@@ -155,6 +155,25 @@ describe('battery exemption prompt', () => {
     expect(confirm).toHaveBeenCalledTimes(1);
   });
 
+  it('the engine starts the service before asking (the battery page backgrounds the app)', async () => {
+    const plugin = fakePlugin();
+    const order = [];
+    plugin.start.mockImplementationOnce(async (opts) => { order.push('start'); plugin.running = true; plugin.sessionId = opts.sessionId; return { ok: true }; });
+    const confirm = vi.fn(async () => { order.push('confirm'); return true; });
+    const { res } = await startEngine(plugin, {}, { confirm });
+    expect(res).toEqual({ started: true });
+    expect(order).toEqual(['start', 'confirm']);
+    expect(plugin.requestIgnoreBatteryOptimizations).toHaveBeenCalledTimes(1);
+  });
+
+  it('a pending battery question never holds up start()', async () => {
+    const plugin = fakePlugin();
+    const confirm = vi.fn(() => new Promise(() => {})); // the owner never answers
+    const { res } = await startEngine(plugin, {}, { confirm });
+    expect(res).toEqual({ started: true });
+    expect(plugin.start).toHaveBeenCalledTimes(1);
+  });
+
   it('does not ask when already exempt, nor open settings when declined', async () => {
     const plugin = fakePlugin();
     plugin.ignoringBattery = true;
@@ -238,6 +257,7 @@ describe('failures', () => {
     plugin.running = false; // killed by the OS
     plugin.emit('state', { sessionId: 'm1', state: 'stopped' });
     await flush();
+    expect(cb.onError).toHaveBeenCalledWith('android.service_gap'); // the owner learns of the gap
     expect(cb.onFatalError).toHaveBeenCalledWith('android-service', 'service');
   });
 
@@ -311,6 +331,18 @@ describe('pause / resume / stop', () => {
     plugin.runs.set(1, { bytes: new Uint8Array(5), startedAt: 1, endedAt: 2, complete: true });
     await engine.stop();
     expect(storeRun).not.toHaveBeenCalled();
+  });
+
+  it('a stopped engine never delivers again once it has settled', async () => {
+    const plugin = fakePlugin();
+    const { engine, cb } = await startEngine(plugin);
+    plugin.stop.mockImplementationOnce(async () => { plugin.running = false; plugin.hear('flushed', 1, { silent: true }); });
+    await engine.stop();
+    expect(cb.onFinal).toHaveBeenCalledWith('flushed', 1, 1); // its last lines still arrive
+    plugin.hear('later', 2, { silent: true });
+    engine.ensureAlive();
+    await flush();
+    expect(cb.onFinal).toHaveBeenCalledTimes(1);
   });
 
   it('stop removes its listeners', async () => {

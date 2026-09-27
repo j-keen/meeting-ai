@@ -417,13 +417,16 @@ export function createSTT() {
       sttDebug(`[STT] engine=${which} platform=${isMobileUA() ? 'mobile' : 'desktop'}`);
 
       const safeFinal = (text, ...meta) => { if (text && text.trim()) onFinal(text, ...meta); };
+      // settled: what the engine's stop() returned (the Android service still hands over its
+      // last lines and recording after this), so the session can wait for it.
       const fatal = (variant, reason) => {
         sttDebug('[STT] fatal engine error — resetting');
-        try { engine?.stop(); } catch { /* already torn down */ }
+        let settled;
+        try { settled = engine?.stop(); } catch { /* already torn down */ }
         isRunning = false;
         isPaused = false;
         engine = null;
-        onFatalError?.(variant || which, reason);
+        onFatalError?.(variant || which, reason, settled);
       };
 
       // Keyboard engine must focus its textarea inside the user gesture: no awaits before start().

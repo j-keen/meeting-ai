@@ -22,17 +22,27 @@ function clientIp(req) {
   return req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.headers['x-real-ip'] || req.socket?.remoteAddress || 'unknown';
 }
 
+/**
+ * @returns {Promise<number>} 0 when allowed, else seconds until the window resets.
+ * Rejected requests are not counted, so a client that keeps retrying while limited does not
+ * extend its own lockout (or that of everyone behind the same NAT).
+ */
 async function rateLimited(ip) {
-  if (!process.env.KV_REST_API_URL || !process.env.KV_REST_API_TOKEN) return false;
+  if (!process.env.KV_REST_API_URL || !process.env.KV_REST_API_TOKEN) return 0;
   try {
     const kv = createClient({ url: process.env.KV_REST_API_URL, token: process.env.KV_REST_API_TOKEN });
     const key = `rl:${ip}:rt-token`;
+    const retryAfter = async () => {
+      const ttl = Number(await kv.pttl(key));
+      return ttl > 0 ? Math.ceil(ttl / 1000) : Math.ceil(LIMIT.windowMs / 1000);
+    };
+    if ((Number(await kv.get(key)) || 0) >= LIMIT.max) return retryAfter();
     const count = await kv.incr(key);
     if (count === 1) await kv.pexpire(key, LIMIT.windowMs);
-    return count > LIMIT.max;
+    return count > LIMIT.max ? retryAfter() : 0; // a race past the check above
   } catch (err) {
     console.warn('[rate-limit] KV error, failing open:', err.message);
-    return false;
+    return 0;
   }
 }
 
@@ -49,8 +59,10 @@ export default async function handler(req, res) {
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) return res.status(500).json({ error: 'OPENAI_API_KEY not configured' });
 
-  if (await rateLimited(clientIp(req))) {
-    return res.status(429).json({ error: 'Rate limit exceeded', retryAfter: 3600 });
+  const retryAfter = await rateLimited(clientIp(req));
+  if (retryAfter) {
+    res.setHeader('Retry-After', String(retryAfter));
+    return res.status(429).json({ error: 'Rate limit exceeded', retryAfter });
   }
 
   const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});

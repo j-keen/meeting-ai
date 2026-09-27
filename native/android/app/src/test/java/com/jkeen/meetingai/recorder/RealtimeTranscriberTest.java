@@ -37,6 +37,25 @@ public class RealtimeTranscriberTest {
         assertEquals(1_000_000L + 4321 * 100L + 7, t.wallAt(4321 * 100L + 7));
     }
 
+    @Test
+    public void reconnectBackoffSlowsDownWhenTheSocketKeepsFailing() {
+        assertEquals(1000, RealtimeTranscriber.reconnectDelay(1, 0, 0));
+        assertEquals(5000, RealtimeTranscriber.reconnectDelay(5, 4, 0));
+        assertEquals(30_000, RealtimeTranscriber.reconnectDelay(6, 0, 0));
+        assertEquals(RealtimeTranscriber.SLOW_RETRY_MS, RealtimeTranscriber.reconnectDelay(6, 5, 0));
+        assertEquals(RealtimeTranscriber.SLOWEST_RETRY_MS, RealtimeTranscriber.reconnectDelay(12, 10, 0));
+        // a rate-limit hold wins over everything shorter
+        assertEquals(1_800_000, RealtimeTranscriber.reconnectDelay(1, 0, 1_800_000));
+    }
+
+    @Test
+    public void secretExpiryIsNotMistakenForTheSessionLimit() {
+        long opened = 1_000_000_000_000L;
+        assertEquals(RealtimeTranscriber.NONE, RealtimeTranscriber.trustedExpiry(0, opened));
+        assertEquals(RealtimeTranscriber.NONE, RealtimeTranscriber.trustedExpiry(opened / 1000 + 600, opened)); // 10 min: the ek_ secret
+        assertEquals(opened + 3_600_000L, RealtimeTranscriber.trustedExpiry(opened / 1000 + 3600, opened));
+    }
+
     /**
      * Live protocol check (costs a few cents): OPENAI_KEY_FILE=<key file> SPEECH_PCM=<24 kHz
      * PCM16 mono with two Korean sentences>. The socket is dropped mid-way to exercise the replay.

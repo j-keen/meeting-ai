@@ -191,6 +191,9 @@ export function buildSttCallbacks({ withStream }) {
     onFinal: (text, startedAt, seq) => {
       sttRecoverAttempts = 0;
       noteSpeechActivity();
+      // Meeting-wide dedupe of service lines: an engine torn down by a fatal can still flush
+      // the same seq numbers its replacement already pulled.
+      if (seq && state.transcript.some((l) => l.nseq === seq)) return;
       const now = Date.now();
       const ts = Number.isFinite(startedAt) && startedAt > 0 ? Math.min(startedAt, now) : now;
       const line = { id: generateId(), text, timestamp: ts, bookmarked: false };
@@ -211,8 +214,9 @@ export function buildSttCallbacks({ withStream }) {
     // In the slow-retry phase the same failure would toast every 30s; stay quiet there.
     onError: (err) => { if (sttRecoverAttempts <= 5) showToast(err, 'error'); },
     // 'user-stopped': ended from outside the page (the Android app's notification) → pause.
-    onFatalError: (engineName, reason) => {
-      if (reason === 'user-stopped') { pause('user'); return; }
+    // settled: the dead engine's stop() result — pause waits for its last lines/recording.
+    onFatalError: (engineName, reason, settled) => {
+      if (reason === 'user-stopped') { pause('user', settled); return; }
       recoverStt(engineName, reason);
     },
     onConnecting: () => { if (!connectedShown) showTranscriptConnecting(); },
@@ -430,8 +434,9 @@ function afterRecordingStarted() {
 
 /**
  * @param {'user'|'idle'|'maxDuration'|'end'|'switch'} reason
+ * @param {any} [pending] a stopped engine's settle promise to wait for as well
  */
-export async function pause(reason = 'user') {
+export async function pause(reason = 'user', pending = undefined) {
   if (state.phase !== 'recording') { log(`pause(${reason}) ignored in phase ${state.phase}`); return false; }
 
   const settled = (reason !== 'end' && stt?.supportsPause) ? stt.pause() : stopStt();
@@ -452,7 +457,8 @@ export async function pause(reason = 'user') {
   emit('recording:stopped');
   // The Android service delivers its last lines and its recording after it stops: wait, so
   // the save below (and the end sheet's diarize check) sees them.
-  await awaitSettled(settled);
+  // pending: an engine that already stopped itself (notification Stop) and is still settling.
+  await Promise.all([awaitSettled(settled), awaitSettled(pending)]);
   // A failed save must never block the end sheet that follows a pause('end').
   try { hooks.autoSave?.(); } catch (err) { log(`autoSave failed on pause: ${err?.message || err}`); }
   return true;
