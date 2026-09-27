@@ -70,6 +70,7 @@ export const OPENAI_ALLOWED_MODELS = Object.freeze([
 export const TASK_TIER = Object.freeze({
   correction: 'light',
   title: 'light',
+  speakers: 'light', // diarize.js: who is 나 / 상대 after speaker separation
   metadata: 'light',
   tags: 'light',
   ocr: 'light',
