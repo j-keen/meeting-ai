@@ -1170,7 +1170,7 @@ const translations = {
     'settings.audio_30days': '30 days',
     'settings.audio_90days': '90 days',
     'settings.audio_never': 'Never',
-    'settings.audio_storage_hint': 'Saved in browser storage (IndexedDB). Cleared if browser data is deleted.',
+    'settings.audio_storage_hint': 'Kept on this device only (browser storage) and never uploaded — unless you choose speaker separation for a session. Cleared if browser data is deleted.',
     'settings.audio_storage_info': '{count} recordings · {size} MB',
     'settings.audio_no_recordings': 'No recordings stored',
     'settings.audio_storage_unavailable': 'Browser storage not available',
@@ -1270,6 +1270,13 @@ const translations = {
     'materials.too_long': 'only the first {n} are kept',
     'materials.added': 'Material attached — used by the chat and this session’s analysis',
     'materials.added_live': 'Material attached — applied from the next analysis',
+
+    // ---- Speaker separation engine (diarize.js) ----
+    'diarize.me': 'Me',
+    'diarize.other': 'Other',
+    'diarize.speaker_n': 'Speaker {n}',
+    'diarize.err_no_audio': 'This session has no recording',
+    'diarize.err_decode': "Couldn't read the recording on this device",
   },
 
   ko: {
@@ -2439,7 +2446,7 @@ const translations = {
     'settings.audio_30days': '30일',
     'settings.audio_90days': '90일',
     'settings.audio_never': '안 함',
-    'settings.audio_storage_hint': '브라우저 내부 저장소(IndexedDB)에 보관됩니다. 브라우저 데이터 삭제 시 함께 삭제됩니다.',
+    'settings.audio_storage_hint': '녹음은 이 기기(브라우저 저장소)에만 보관되고 서버에 올리지 않아요. 화자 구분을 직접 켠 세션만 그 녹음을 보내요. 브라우저 데이터를 지우면 함께 지워져요.',
     'settings.audio_storage_info': '{count}개 녹음 · {size} MB',
     'settings.audio_no_recordings': '저장된 녹음 없음',
     'settings.audio_storage_unavailable': '브라우저 저장소를 사용할 수 없습니다',
@@ -2539,6 +2546,13 @@ const translations = {
     'materials.too_long': '앞 {n}자만 저장돼요',
     'materials.added': '자료를 붙였어요 — 채팅과 이번 세션 분석에 반영돼요',
     'materials.added_live': '자료를 붙였어요 — 다음 분석부터 반영돼요',
+
+    // ---- 화자 구분 엔진 (diarize.js) ----
+    'diarize.me': '나',
+    'diarize.other': '상대',
+    'diarize.speaker_n': '화자 {n}',
+    'diarize.err_no_audio': '이 세션에는 녹음 파일이 없어요',
+    'diarize.err_decode': '이 기기에서 녹음 파일을 읽지 못했어요',
   }
 };
 

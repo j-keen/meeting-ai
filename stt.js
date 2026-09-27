@@ -459,6 +459,7 @@ export function createSTT() {
       const started = await engine.start(
         onInterim, safeFinal, onError, onReplace, fatal,
         () => onConnected?.(engine?.variant || engine?.name || which),
+        onRecordingStream, // engines that own a mic stream (cloud) share a clone with the recorder
       );
       if (!started?.started) {
         engine = null;
@@ -479,6 +480,11 @@ export function createSTT() {
       if (!engine?.supportsPause || !isPaused) return;
       engine.resume();
       isPaused = false;
+    },
+
+    /** A clone of the engine's own mic stream (cloud engine), for restarting the recorder. */
+    cloneRecordingStream() {
+      return isRunning ? (engine?.cloneStream?.() || null) : null;
     },
 
     /** Page visible again: let the engine revive its audio/socket immediately. */

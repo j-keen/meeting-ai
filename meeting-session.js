@@ -22,7 +22,7 @@ import {
   resetTranscriptEmpty, resetAiEmpty, resetChatEmpty,
 } from './ui.js';
 import { t } from './i18n.js';
-import { startAudioRecording, stopAudioRecording } from './audio-recorder.js';
+import { startAudioRecording, stopAudioRecording, isAudioRecording } from './audio-recorder.js';
 import { loadChatHistory } from './chat.js';
 import * as wakeLock from './wake-lock.js';
 import { noteSpeechActivity, attachStreamLevel } from './mic-level.js';
@@ -145,13 +145,21 @@ export function buildSttCallbacks({ withStream }) {
   return {
     language: state.settings.language || 'ko',
     settings: state.settings,
+    // Any engine that owns a mic stream hands it (or a clone) here: desktop Web Speech at
+    // start, the cloud engine on every start. A new run starts when the recorder isn't
+    // already capturing — at session start, or when a restarted engine replaces a mic the
+    // OS took away. Stays on-device (audio-recorder.js); diarize.js uploads only on request.
     onRecordingStream: (stream) => {
-      if (withStream && state.settings.audioRecording) {
+      const wanted = state.settings.audioRecording && state.meetingId
+        && (withStream || state._audioRecorded) && !isAudioRecording();
+      if (wanted) {
         try {
           startAudioRecording(state.meetingId, stream);
           state._audioRecordingActive = true;
           state._audioRecorded = true; // survives pause: end-meeting audio download / hasAudio
-          attachStreamLevel(stream); // pocket-mode meter on the recorder's stream (no second mic)
+          // Pocket-mode meter on the recorder's stream (no second mic) — unless the engine
+          // already meters its own capture graph (cloud).
+          if (stt?.engineName !== 'cloud') attachStreamLevel(stream);
           syncSessionUI();
         } catch (err) {
           // Audio capture is optional; never let it block transcription.
@@ -329,7 +337,14 @@ export async function resume() {
   connectedShown = false;
   sttRecoverAttempts = 0;
 
-  const ok = (stt && stt.isPaused) ? (stt.resume(), true) : await startStt({ withStream: !wasLoaded });
+  const resumedInPlace = !!(stt && stt.isPaused);
+  const ok = resumedInPlace ? (stt.resume(), true) : await startStt({ withStream: !wasLoaded });
+  // pause() finished the recording run; an engine that kept its mic open (cloud) gives the
+  // recorder a fresh clone so the new run continues without a second getUserMedia.
+  if (ok && resumedInPlace && !wasLoaded) {
+    const clone = stt?.cloneRecordingStream?.();
+    if (clone) buildSttCallbacks({ withStream: true }).onRecordingStream(clone);
+  }
   if (!ok) {
     // keep the gap accounted from now on
     state.pauseStartTime = Date.now();
