@@ -214,4 +214,23 @@ describe('createCloudEngine', () => {
     const ws = FakeSocket.instances[0]; ws.open(); await p;
     expect(ws.sent[0].session.audio.input.transcription.model).toBe(CLOUD_STT_MODELS[0]);
   });
+
+  it('shares a clone of its mic stream with the recorder (no second getUserMedia)', async () => {
+    const clones = [];
+    stream.clone = vi.fn(() => { const c = fakeStream(); clones.push(c); return c; });
+    stream.getAudioTracks = () => [{ readyState: 'live' }];
+    const engine = createCloudEngine({ getPersonalKey: () => 'k' });
+    const onRecordingStream = vi.fn();
+    const p = engine.start(vi.fn(), vi.fn(), vi.fn(), null, vi.fn(), vi.fn(), onRecordingStream);
+    await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
+    FakeSocket.instances[0].open(); await p;
+    expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledTimes(1);
+    expect(onRecordingStream).toHaveBeenCalledWith(clones[0]);
+    // resume after a pause: a fresh clone for the next recording run
+    expect(engine.cloneStream()).toBe(clones[1]);
+    engine.stop();
+    expect(stream.track.stop).toHaveBeenCalled();
+    expect(clones[0].track.stop).not.toHaveBeenCalled(); // the recorder owns its clone
+    expect(engine.cloneStream()).toBeNull();
+  });
 });

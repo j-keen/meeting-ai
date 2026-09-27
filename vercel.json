@@ -8,6 +8,9 @@
     },
     "api/openai.js": {
       "maxDuration": 60
+    },
+    "api/diarize.js": {
+      "maxDuration": 300
     }
   },
   "rewrites": [

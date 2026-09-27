@@ -2,13 +2,20 @@
 
 import { state } from './event-bus.js';
 import { getMeeting } from './storage.js';
+import { speakerName } from './ui/speakers.js';
 
 const $ = (sel) => document.querySelector(sel);
+
+/** "나: text" when the line has a speaker (diarize.js), else the text alone. */
+function lineText(line) {
+  if (!line?.speaker || !Array.isArray(state.speakers) || !state.speakers.length) return line.text;
+  return `${speakerName(state.speakers, line.speaker)}: ${line.text}`;
+}
 
 function generatePlainTranscript() {
   let text = '';
   state.transcript.forEach(line => {
-    text += `${line.text}\n`;
+    text += `${lineText(line)}\n`;
   });
   return text.trimEnd();
 }
@@ -23,7 +30,7 @@ function generateSRT() {
       : startMs + 5000;
     srt += `${idx + 1}\n`;
     srt += `${formatSRTTime(startMs)} --> ${formatSRTTime(endMs)}\n`;
-    srt += `${line.text}\n\n`;
+    srt += `${lineText(line)}\n\n`;
   });
   return srt.trimEnd();
 }

@@ -16,6 +16,28 @@
     localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
   }
 
+  // Speaker diarization (diarize.js): the meetings table has no speakers column, so each
+  // labelled line carries its speaker's display name inside the transcript JSON and the pull
+  // rebuilds meeting.speakers from it (otherwise another device shows raw 'S1' / 'S2').
+  function withSpeakerNames(m) {
+    const lines = Array.isArray(m && m.transcript) ? m.transcript : [];
+    const sp = Array.isArray(m && m.speakers) ? m.speakers : [];
+    if (!sp.length) return lines.map(function (l) { if (!l || !l.speaker) return l; const c = Object.assign({}, l); delete c.speaker; delete c.speakerName; return c; });
+    const names = new Map(sp.filter(Boolean).map(function (x) { return [x.id, x.name || x.id]; }));
+    return lines.map(function (l) {
+      return l && l.speaker ? Object.assign({}, l, { speakerName: names.get(l.speaker) || l.speaker }) : l;
+    });
+  }
+
+  function speakersFromLines(lines) {
+    const seen = new Map();
+    (Array.isArray(lines) ? lines : []).forEach(function (l) {
+      if (l && l.speaker && !seen.has(l.speaker)) seen.set(l.speaker, l.speakerName || l.speaker);
+    });
+    if (!seen.size) return {};
+    return { speakers: Array.from(seen, function (e) { return { id: e[0], name: e[1] }; }) };
+  }
+
   /**
    * Save meeting to Supabase cloud
    */
@@ -34,7 +56,7 @@
         id: meetingData.id,
         user_id: user.id,
         title: meetingData.title,
-        transcript: meetingData.transcript,
+        transcript: withSpeakerNames(meetingData),
         analysis: meetingData.analysisHistory || [],
         tags: meetingData.tags || [],
         meeting_type: meetingData.meetingType || '',
@@ -116,6 +138,7 @@
             startTime: new Date(remote.created_at).getTime(),
             duration: remote.duration ? `${Math.floor(remote.duration / 60)}m` : '',
             transcript: remote.transcript || [],
+            ...speakersFromLines(remote.transcript),
             analysisHistory: remote.analysis || [],
             tags: remote.tags || [],
             meetingType: remote.meeting_type || '',

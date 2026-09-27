@@ -43,6 +43,7 @@ const API_ROUTES = {
   '/api/openai': './api/openai.js',
   '/api/realtime-token': './api/realtime-token.js',
   '/api/transcribe': './api/transcribe.js',
+  '/api/diarize': './api/diarize.js',
   '/api/analytics': './api/analytics.js',
   '/api/analytics-dashboard': './api/analytics-dashboard.js',
   '/api/dashboard': './api/dashboard.js',

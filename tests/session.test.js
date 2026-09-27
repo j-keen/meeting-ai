@@ -62,6 +62,7 @@ vi.mock('../chat.js', () => ({ loadChatHistory: vi.fn() }));
 vi.mock('../audio-recorder.js', () => ({
   startAudioRecording: vi.fn(),
   stopAudioRecording: vi.fn(async () => {}),
+  isAudioRecording: vi.fn(() => false),
 }));
 
 vi.mock('../wake-lock.js', () => ({

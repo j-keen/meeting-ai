@@ -413,6 +413,20 @@ export function capTranscriptLines(lines, maxChars, lang = 'ko') {
   return note + '\n' + lines.slice(startIdx).join('\n');
 }
 
+const CHAT_SPEAKER_RULE = {
+  ko: '[화자] 트랜스크립트 줄 앞의 이름("나", "상대" 등)은 녹음을 화자별로 다시 받아쓴 결과입니다. "나"는 사용자 본인입니다. 누가 말했는지 물으면 이 이름을 근거로 답하세요. 이 지시가 "화자 구분이 없다"는 규칙보다 우선합니다. 이름 없는 줄은 누가 말했는지 모릅니다.',
+  en: '[Speakers] The name before a transcript line ("나" = the user, "상대" = the other person, …) comes from a speaker-separated re-transcription. Use it when asked who said what. This overrides any "no speaker attribution" rule. Lines without a name have no known speaker.',
+};
+
+/** id → display name when the workspace transcript is speaker-labelled, else null. */
+function chatSpeakerNames() {
+  if (!Array.isArray(state.speakers) || state.speakers.length === 0) return null;
+  if (!(state.transcript || []).some(l => l && l.speaker)) return null;
+  const map = new Map();
+  state.speakers.forEach(sp => { if (sp && sp.id) map.set(sp.id, String(sp.name || sp.id)); });
+  return map;
+}
+
 export function buildChatSystemPrompt() {
   const lang = getAiLanguage();
   const L = lang === 'ko' ? 'ko' : 'en';
@@ -423,6 +437,9 @@ export function buildChatSystemPrompt() {
   if (customPrompt && !/LaTeX/i.test(customPrompt)) prompt += '\n' + CHAT_FORMAT_RULE[L];
   // Tools are always sent with the request, so the rule for using them always applies.
   prompt += '\n\n' + CHAT_TOOL_RULES[L];
+  // Speaker-separated transcript (diarize.js): lines carry names, so attribution is allowed.
+  const speakerNames = chatSpeakerNames();
+  if (speakerNames) prompt += '\n\n' + CHAT_SPEAKER_RULE[L];
 
   // Inject category-specific persona and name handling rules
   if (state.categories && state.categories.length > 0) {
@@ -456,7 +473,10 @@ export function buildChatSystemPrompt() {
   }
 
   if (state.transcript.length > 0) {
-    const lines = state.transcript.map(l => `[${hhmm(l.timestamp)}] ${l.text}`);
+    const lines = state.transcript.map(l => {
+      const who = speakerNames && l.speaker ? `${speakerNames.get(l.speaker) || l.speaker}: ` : '';
+      return `[${hhmm(l.timestamp)}] ${who}${l.text}`;
+    });
     prompt += `\n\n[Full Transcript]\n${capTranscriptLines(lines, CHAT_TRANSCRIPT_MAX_CHARS, L)}`;
   }
 

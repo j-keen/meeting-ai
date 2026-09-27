@@ -152,6 +152,8 @@
         </div>
       </div>
       <div class="whisper-container" id="whisperContainer"></div>
+      <!-- Speaker bar (diarize): "화자: 나 ↔ 상대 [바꾸기]" — ui/diarize-flow.js -->
+      <div class="speaker-bar" id="speakerBar" hidden></div>
       <div class="transcript-list" id="transcriptList">
         <div class="transcript-empty" id="transcriptEmpty">
           <div class="transcript-empty-placeholder" id="transcriptEmptyPlaceholder">
@@ -390,7 +392,7 @@
               <option value="0" data-i18n="settings.audio_never">Never</option>
             </select>
           </label>
-          <small class="settings-hint" data-i18n="settings.audio_storage_hint">Saved in browser storage (IndexedDB). Cleared if browser data is deleted.</small>
+          <small class="settings-hint" data-i18n="settings.audio_storage_hint">Kept on this device only (browser storage) and never uploaded — unless you choose speaker separation for a session. Cleared if browser data is deleted.</small>
           <div id="audioStorageInfo" class="audio-storage-info" hidden></div>
           <button class="btn btn-xs btn-danger" id="btnAudioDeleteAll" hidden data-i18n="settings.audio_delete_all">Delete All Recordings</button>
           <label class="settings-label settings-toggle-label">
@@ -878,6 +880,8 @@
           <div class="viewer-meta" id="viewerMeta"></div>
           <div class="viewer-linked-meetings" id="viewerLinkedMeetings"></div>
           <div id="viewerReanalysisSlot"></div>
+          <!-- Speaker diarization (diarize): button / speaker bar — ui/diarize-flow.js -->
+          <div class="viewer-speaker-slot" id="viewerSpeakerSlot" hidden></div>
           <div class="viewer-columns">
             <div class="viewer-transcript" id="viewerTranscript"></div>
             <div class="viewer-timeline" id="viewerTimeline"></div>
@@ -1089,6 +1093,15 @@
             </div>
           </div>
         </div>
+
+        <!-- Speaker diarization option (diarize) — default OFF every time; ui/diarize-flow.js -->
+        <label class="diarize-option" id="endMeetingDiarizeOption" hidden>
+          <input type="checkbox" id="endMeetingDiarize">
+          <span class="diarize-option-text">
+            <span class="diarize-option-title" data-i18n="diarize.option_title">Re-transcribe with speakers</span>
+            <small class="diarize-option-sub" id="endMeetingDiarizeSub"></small>
+          </span>
+        </label>
       </div>
       <!-- 5. Footer: Cancel + Generate Minutes + AI Doc + Save -->
       <div class="end-meeting-footer" id="endMeetingFooter">

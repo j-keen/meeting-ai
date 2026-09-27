@@ -212,6 +212,11 @@ export function createCloudEngine({ language = 'ko', model = CLOUD_STT_MODELS[0]
     interim = '';
   }
 
+  function shareStream(onRecordingStream) {
+    if (typeof onRecordingStream !== 'function' || !stream || typeof stream.clone !== 'function') return;
+    try { onRecordingStream(stream.clone()); } catch { /* recording is optional */ }
+  }
+
   async function startAudio(mediaStream) {
     ctx = new (window.AudioContext || /** @type {any} */ (window).webkitAudioContext)({ sampleRate: SAMPLE_RATE });
     const source = ctx.createMediaStreamSource(mediaStream);
@@ -246,7 +251,11 @@ export function createCloudEngine({ language = 'ko', model = CLOUD_STT_MODELS[0]
     name: 'cloud',
     supportsPause: true,
 
-    async start(onInterim, onFinal, onError, onReplace, onFatalError, onAudioStart) {
+    /**
+     * @param {(stream: MediaStream) => void} [onRecordingStream] receives a clone of the mic
+     *   stream for the audio recorder (it owns and stops the clone; this engine keeps its own).
+     */
+    async start(onInterim, onFinal, onError, onReplace, onFatalError, onAudioStart, onRecordingStream) {
       cb = { onInterim, onFinal, onError, onFatalError, onConnected: onAudioStart };
       active = true;
       paused = false;
@@ -289,10 +298,20 @@ export function createCloudEngine({ language = 'ko', model = CLOUD_STT_MODELS[0]
       };
       lastChunkAt = Date.now();
       healthTimer = setInterval(checkHealth, 2000);
+      // Same mic for the recorder: a clone, so stopping the recording (pause) never ends the
+      // engine's track and an engine restart never cuts the recording.
+      shareStream(onRecordingStream);
       return { started: true };
     },
 
     get captureMode() { return captureMode; },
+
+    /** A clone of the live mic stream for the recorder (null when not capturing). */
+    cloneStream() {
+      if (!active || dead || !stream || typeof stream.clone !== 'function') return null;
+      const live = stream.getAudioTracks?.().some(tr => tr.readyState !== 'ended');
+      return live === false ? null : stream.clone();
+    },
     pause() { paused = true; worklet?.port.postMessage('pause'); },
     resume() {
       paused = false;

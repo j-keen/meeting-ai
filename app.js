@@ -61,6 +61,7 @@ import { initDialogA11y } from './ui/dialog-a11y.js';
 // 1:1 pocket mode + 자료 붙이기
 import { initPocketMode } from './pocket-mode.js';
 import { initSessionMaterials } from './session-materials.js';
+import { isDiarizeChecked, diarizeInSaveFlow } from './ui/diarize-flow.js'; // diarize
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -1534,6 +1535,8 @@ function initMinutesModelModal() {
 }
 
 async function startMinutesGeneration({ closeSaveSheet = false } = {}) {
+  // diarize: the save sheet's "화자 구분해서 다시 받아쓰기" (read before the sheet closes)
+  const wantDiarize = closeSaveSheet && isDiarizeChecked();
   // 1. Collect metadata from save modal
   state.meetingTitle = ($('#endMeetingTitle')?.value || '').trim();
   state.meetingLocation = ($('#endMeetingLocation')?.value || '').trim();
@@ -1554,19 +1557,36 @@ async function startMinutesGeneration({ closeSaveSheet = false } = {}) {
   if (closeSaveSheet) $('#endMeetingModal').hidden = true;
   openMinutesPreviewWithLoading();
 
-  // 4. Correction pass over lines no earlier pass reviewed (parallel batches, with progress)
   const progressLabel = $('#minutesPreviewContent .minutes-preview-progress span');
-  await runCorrection(true, {
+  const correct = () => runCorrection(true, {
     onProgress: (done, total) => {
       if (progressLabel && total > 1) progressLabel.textContent = t('end_meeting.correcting', { done, total });
     },
   });
-  if (progressLabel) progressLabel.textContent = t('end_meeting.generating_minutes');
 
-  // 5. Save state
-  markEnded();
-  try { autoSave(); } catch { /* ignore save error */ }
-  clearDraftRecovery();
+  if (wantDiarize) {
+    // diarize: save first (the meeting is safe whatever happens next) → speaker-separated
+    // re-transcription → apply → note. A failure keeps the live transcript and still writes the note.
+    markEnded();
+    try { autoSave(); } catch { /* ignore save error */ }
+    clearDraftRecovery();
+    const ok = await diarizeInSaveFlow((text) => { if (progressLabel) progressLabel.textContent = text; });
+    if (!ok) {
+      if (progressLabel) progressLabel.textContent = t('end_meeting.generating_minutes');
+      await correct();
+    }
+    try { autoSave(); } catch { /* ignore save error */ }
+    if (progressLabel) progressLabel.textContent = t('end_meeting.generating_minutes');
+  } else {
+    // 4. Correction pass over lines no earlier pass reviewed (parallel batches, with progress)
+    await correct();
+    if (progressLabel) progressLabel.textContent = t('end_meeting.generating_minutes');
+
+    // 5. Save state
+    markEnded();
+    try { autoSave(); } catch { /* ignore save error */ }
+    clearDraftRecovery();
+  }
 
   // 6. Disable save modal form
   const body = $('#endMeetingModal .modal-body');
