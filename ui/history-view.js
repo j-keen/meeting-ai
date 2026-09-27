@@ -10,6 +10,9 @@ import { closeViewer } from '../ui.js';
 import { renderMarkdown } from '../chat.js';
 import { getLinkedMeetings, linkMeetings, unlinkMeetings, listMeetings as storageListMeetings, listDeletedMeetings, loadCustomTypes } from '../storage.js';
 import { formatTime, escapeHtml } from '../utils.js';
+// Speaker diarization: labels on lines + the viewer's "화자 구분하기" / speaker bar
+import { makeSpeakerLabel } from './speakers.js';
+import { renderViewerSpeakerSection } from './diarize-flow.js';
 
 /** Display name for a stored preset id (copilot / minutes / learning / custom_…), never the raw id. */
 export function presetLabel(presetId) {
@@ -725,6 +728,9 @@ export function renderMeetingViewer(meeting) {
   const reanalysisSlot = $('#viewerReanalysisSlot');
   if (reanalysisSlot) reanalysisSlot.innerHTML = '';
 
+  // Speaker diarization: "화자 구분하기" button or the "화자: 나 ↔ 상대 [바꾸기]" bar
+  renderViewerSpeakerSection(meeting);
+
   const transcript = meeting.transcript || [];
   const memos = meeting.memos || [];
   const analyses = meeting.analysisHistory || [];
@@ -772,6 +778,8 @@ export function renderMeetingViewer(meeting) {
       textSpan.textContent = item.text;
 
       div.appendChild(timeSpan);
+      const speakerEl = makeSpeakerLabel(item, meeting.speakers); // diarize
+      if (speakerEl) { div.appendChild(speakerEl); div.classList.add('has-speaker'); }
       div.appendChild(textSpan);
     }
     transcriptContainer.appendChild(div);

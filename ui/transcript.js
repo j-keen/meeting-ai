@@ -3,6 +3,7 @@
 import { state, emit } from '../event-bus.js';
 import { t } from '../i18n.js';
 import { formatTime } from '../utils.js';
+import { makeSpeakerLabel } from './speakers.js';
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -40,6 +41,9 @@ export function addTranscriptLine(line) {
 
   const textEl = el.querySelector('.transcript-text');
   textEl.textContent = line.text;
+  // Speaker label after diarization (line.speaker → state.speakers name)
+  const speakerEl = makeSpeakerLabel(line, state.speakers);
+  if (speakerEl) { textEl.before(speakerEl); el.classList.add('has-speaker'); }
 
   if (line.bookmarked) el.classList.add('bookmarked');
   el.querySelector('[data-action="bookmark"]').title = t('transcript.bookmark_tooltip');

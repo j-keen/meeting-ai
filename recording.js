@@ -23,8 +23,13 @@ import {
 import { t, getDateLocale, refreshTermVariants, getAiLanguage } from './i18n.js';
 import { confirmDialog } from './ui/dialogs.js';
 import { showLauncherModal } from './launcher.js';
-import { isOneOnOneSession } from './session-type.js';
+import { isOneOnOneSession, currentSessionType } from './session-type.js';
 import { withMaterials } from './session-materials.js';
+// Speaker diarization (UI half) — save-sheet option, save-flow step, workspace speaker state
+import {
+  configureDiarizeFlow, clearSpeakerState, adoptSpeakersFromMeeting, diarizeFieldsForSave,
+  renderDiarizeOption, isDiarizeChecked, diarizeInSaveFlow,
+} from './ui/diarize-flow.js';
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -82,7 +87,9 @@ session.configureSession({
   onSessionTimers: (timers) => {
     timers.every('draft', 15000, () => { saveDraft(); saveActiveSession(); });
   },
+  onReset: () => clearSpeakerState(), // diarize
 });
+configureDiarizeFlow({ autoSave: () => autoSave(), renderAnalysis: (r) => renderAnalysis(r) }); // diarize
 
 initSessionUI({
   onResume: async () => {
@@ -289,6 +296,7 @@ export async function startRecording() {
 /** Open a saved meeting into the workspace (source=loaded). */
 export function loadMeeting(meeting) {
   session.loadMeeting(meeting);
+  adoptSpeakersFromMeeting(meeting); // diarize: speaker names, original live transcript
 }
 
 /** paused → ended once the meeting has been persisted by the caller. */
@@ -622,6 +630,7 @@ export function autoSave() {
     interrupted: !state.meetingEnded,
     type: state.importType || 'live',
     hasAudio: !!(state._audioRecordingActive || state._audioRecorded),
+    ...diarizeFieldsForSave(), // diarize: speakers / liveTranscript / diarized
   };
   const result = saveMeeting(meeting);
   if (window.saveMeetingWithSync) window.saveMeetingWithSync(meeting);
@@ -811,6 +820,22 @@ export function showEndMeetingModal(editMeeting) {
 
   // Audio download section (P-5)
   renderEndMeetingAudio(isEditMode);
+
+  // Speaker diarization option (diarize) — unchecked every time the sheet opens
+  renderDiarizeOption({
+    isEditMode,
+    meetingLike: isEditMode ? editMeeting : {
+      id: state.meetingId,
+      preset: state.settings.meetingPreset,
+      categories: state.categories,
+      sessionType: currentSessionType(),
+      startTime: state.meetingStartTime,
+      durationSec: Math.round(session.getElapsedMs() / 1000),
+      transcript: state.transcript,
+      hasAudio: !!(state._audioRecordingActive || state._audioRecorded),
+      recordingActive: !!(state._audioRecordingActive || state._audioRecorded),
+    },
+  });
 
   // AI title/tag generation (with caching) — skip in edit mode
   const suggestionsEl = $('#aiTitleSuggestions');
@@ -1440,6 +1465,7 @@ function createLocationItem(loc, freq) {
 
 // Save metadata only (no minutes generation)
 export async function finalizeEndMeeting() {
+  const wantDiarize = isDiarizeChecked(); // diarize: read before the sheet turns into progress
   state.meetingTitle = $('#endMeetingTitle').value.trim();
   state.meetingLocation = $('#endMeetingLocation').value.trim();
   if (state.meetingLocation) addLocation(state.meetingLocation);
@@ -1474,8 +1500,15 @@ export async function finalizeEndMeeting() {
   autoSave();
   clearDraftRecovery();
 
+  // diarize: speaker-separated re-transcription replaces the live lines (no correction needed)
+  let diarized = false;
+  if (wantDiarize) {
+    const progressText = actions.querySelector('.save-progress-text');
+    diarized = await diarizeInSaveFlow((text) => { if (progressText) progressText.textContent = text; });
+  }
+
   // Only lines no pass has reviewed yet (none when "generate notes" already ran the pass).
-  if (isAiAvailable() && uncheckedLines().length > 0) {
+  if (!diarized && isAiAvailable() && uncheckedLines().length > 0) {
     const progressText = actions.querySelector('.save-progress-text');
     await runCorrection(true, {
       onProgress: (done, total) => {
@@ -1562,6 +1595,7 @@ export async function generateFinalMeetingMinutes(template, promptConfig = {}) {
     basePromptOverride: promptConfig.basePromptOverride || '',
     userInstruction: promptConfig.userInstruction || '',
     docKind: promptConfig.docKind || '',
+    speakers: state.speakers || [], // diarize: lines carry speaker ids
     metadata,
     onStream: (textSoFar) => {
       const target = previewContent || aiContainer;

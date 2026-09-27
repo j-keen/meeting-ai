@@ -776,6 +776,27 @@ export function importantMarksBlock(marks, lang = 'ko') {
   return [M.head, ...marks.map(m => `- ⭐ ${fmtTime(m.timestamp)}`), M.rule].join('\n');
 }
 
+// ─── Speaker-labelled transcripts (post-session diarization) ────────────────
+const SPEAKER_INSTRUCTION = {
+  ko: '[화자] 트랜스크립트 각 줄의 이름은 녹음을 화자별로 다시 받아쓴 결과입니다. "나"는 이 앱의 사용자 본인입니다. 요청·약속·결정·담당·의견은 누가 말했는지 화자 이름으로 밝혀 쓰세요. 이 지시가 "화자 구분이 없다"는 규칙보다 우선합니다. 이름을 새로 지어내지 마세요.',
+  en: '[Speakers] Each transcript line is prefixed with the speaker from a speaker-separated re-transcription. "나" (Me) is the app user. Attribute requests, commitments, decisions, owners and opinions to the named speaker. This overrides any "no speaker labels" rule. Do not invent names.',
+};
+
+/** id → display name, or null when the transcript carries no usable speaker labels. */
+function speakerNameMap(speakers, transcript) {
+  if (!Array.isArray(speakers) || speakers.length === 0) return null;
+  if (!(transcript || []).some(l => l && l.speaker)) return null;
+  const map = new Map();
+  speakers.forEach(s => { if (s && s.id) map.set(s.id, String(s.name || s.id)); });
+  return map;
+}
+
+function formatSpeakerLine(line, idx, names) {
+  const time = new Date(line.timestamp).toLocaleTimeString(getDateLocale(), { hour: '2-digit', minute: '2-digit' });
+  const who = line.speaker ? (names.get(line.speaker) || line.speaker) : '';
+  return `#${idx} [${time}]${who ? ` ${who}` : ''}: ${line.text}`;
+}
+
 export async function generateFinalMinutes({
   transcript,
   analysisHistory = [],
@@ -794,14 +815,19 @@ export async function generateFinalMinutes({
   categories = [],
   categoryHints = {},
   docKind = '',
+  speakers = [],
 }) {
   if (!isAiAvailable()) throw new Error('Proxy not available');
   if (!transcript || transcript.length === 0) throw new Error('No transcript');
 
   const effectivePreset = meetingPreset || 'copilot';
   const contextText = meetingContext || getAiPresetContext(effectivePreset);
-  const transcriptText = selectTranscript(transcript, { strategy: 'full' }).text;
   const lang = getAiLanguage() === 'ko' ? 'ko' : 'en';
+  // Speaker diarization (diarize.js): lines carry `speaker` ids named by `speakers`.
+  const speakerNames = speakerNameMap(speakers, transcript);
+  const transcriptText = speakerNames
+    ? transcript.map((l, i) => formatSpeakerLine(l, i, speakerNames)).join('\n')
+    : selectTranscript(transcript, { strategy: 'full' }).text;
   const kind = getFinalDocKind(effectivePreset, [...(categories || []), ...(metadata?.categories || [])], docKind);
   const L = FINAL_LABELS[lang];
 
@@ -836,6 +862,7 @@ export async function generateFinalMinutes({
 
   if (guidance.nameRules) parts.push('', guidance.nameRules);
   if (guidance.minutes) parts.push('', guidance.minutes);
+  if (speakerNames) parts.push('', SPEAKER_INSTRUCTION[lang]);
 
   if (metadata && Object.keys(metadata).length > 0) {
     const meta = [];
