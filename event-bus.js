@@ -42,6 +42,7 @@ export const state = {
   categories: [],
   participants: [],
   analysisContext: '',
+  attachedMaterials: [], // 자료 붙이기: [{ id, label, text, addedAt }] (session-materials.js)
   analysisCorrections: [], // [{before, after}] — user edits to include in next analysis only
   isImported: false,
   importType: null, // 'imported' | 'uploaded' | null

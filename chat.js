@@ -6,6 +6,7 @@ import { getAiLanguage, t } from './i18n.js';
 import { callGeminiGuarded, UsageLimitError, isAiAvailable } from './gemini-api.js';
 import { getCategoryGuidance } from './category-prompts.js';
 import { loadCategories, loadSettings, saveSettings } from './storage.js';
+import { sessionMaterialsBlock } from './session-materials.js';
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -103,7 +104,7 @@ export function initChat() {
   const savedDraft = localStorage.getItem(CHAT_DRAFT_KEY);
   if (savedDraft) { input.value = savedDraft; autoResizeChat(input); }
 
-  fileInput.addEventListener('change', (e) => {
+  fileInput?.addEventListener('change', (e) => {
     const file = e.target.files[0];
     if (!file) return;
     if (!isAllowedFile(file)) {
@@ -445,6 +446,10 @@ export function buildChatSystemPrompt() {
   if (state.settings.meetingContext) {
     prompt += `\n\n[Meeting Context]\n${state.settings.meetingContext}`;
   }
+
+  // 자료 붙이기: pasted syllabus / agenda / slides
+  const materials = sessionMaterialsBlock('chat', L);
+  if (materials) prompt += `\n\n${materials}`;
 
   if (state.settings.userProfile) {
     prompt += `\n\n[User Profile - one of the meeting participants]\n${state.settings.userProfile}`;

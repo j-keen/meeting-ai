@@ -1,49 +1,21 @@
-// quick-start.js - Quick Start UI: preset cards (launcher + builder chips) and the
-// confirm sheet (#quickPresetModal). One tap on a card opens the sheet with the
-// preset prefilled; "바로 시작" applies it and starts recording — no AI round-trip.
+// quick-start.js - Preset UI shared by the start screen (launcher.js) and the recording
+// screen: preset chips (built-in 강의/회의/1:1 대화 + custom), the remembered start preset,
+// applying a preset to the session, the in-recording "강의 ▾" type switch, and the
+// custom-preset editor (long-press a custom chip → 수정/삭제).
 
 import { state, on, emit } from './event-bus.js';
-import { t, getAiLanguage } from './i18n.js';
-import { loadCustomTypes, loadSettings } from './storage.js';
+import { t, getAiLanguage, refreshTermVariants } from './i18n.js';
+import { loadCustomTypes, loadSettings, saveSettings, updateCustomType, deleteCustomType } from './storage.js';
 import { escapeHtml } from './utils.js';
-import { openPromptBuilder } from './prompt-builder.js';
+import { showToast, showChatWaiting } from './ui.js';
+import { confirmDialog } from './ui/dialogs.js';
 import {
-  QUICK_PRESETS, getQuickPreset, localizePreset, customTypeAsPreset, buildQuickPresetConfig,
+  QUICK_PRESETS, DEFAULT_PRESET_ID, localizePreset, customTypeAsPreset, buildQuickPresetConfig,
+  migratePresetId, presetIdForMeetingType, provisionalTitle, getActivePresetId, getActivePresetType,
 } from './quick-presets.js';
 
 const $ = (sel) => document.querySelector(sel);
-const OVERRIDES_KEY = 'meeting-ai-quick-preset-overrides';
-
-// Lucide-style 24px stroke icons (same drawing style as the launcher's other icons).
-const ICONS = {
-  lecture: '<path d="M21.42 10.922a1 1 0 0 0-.019-1.838L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.832l8.57 3.908a2 2 0 0 0 1.66 0z"/><path d="M22 10v6"/><path d="M6 12.5V16a6 3 0 0 0 12 0v-3.5"/>',
-  users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
-  briefcase: '<rect width="20" height="14" x="2" y="7" rx="2" ry="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/>',
-  message: '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>',
-  mic: '<path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/>',
-  bulb: '<path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/>',
-  book: '<path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>',
-  star: '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>',
-};
-
-function iconSvg(name, cls = 'icon-20') {
-  return `<svg class="${cls}" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] || ICONS.star}</svg>`;
-}
-
-// ===== Per-preset edits (remembered per viewer; "reset" restores the defaults) =====
-function loadOverrides() {
-  try { return JSON.parse(localStorage.getItem(OVERRIDES_KEY) || '{}') || {}; } catch { return {}; }
-}
-function saveOverride(id, value) {
-  try {
-    const all = loadOverrides();
-    if (value) all[id] = value; else delete all[id];
-    localStorage.setItem(OVERRIDES_KEY, JSON.stringify(all));
-  } catch { /* storage unavailable: edits apply to this session only */ }
-}
-
-const sameList = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
-const toLines = (text) => String(text || '').split('\n').map(s => s.trim()).filter(Boolean);
+const LONG_PRESS_MS = 550;
 
 // ===== Preset list =====
 /** Built-in presets (localized) followed by the user's saved custom presets. */
@@ -55,144 +27,294 @@ export function listQuickPresets() {
   return [...builtIns, ...customs];
 }
 
-function findPreset(id) {
-  const lang = getAiLanguage();
-  const builtIn = getQuickPreset(id);
-  if (builtIn) return localizePreset(builtIn, lang);
-  const ct = loadCustomTypes().find(c => c.id === id);
-  return ct ? customTypeAsPreset(ct) : null;
+/** A preset by id (old built-in ids are migrated); null when it no longer exists. */
+export function findPreset(id) {
+  const mid = migratePresetId(id);
+  if (!mid) return null;
+  return listQuickPresets().find(p => p.id === mid) || null;
+}
+
+/** Short type label for a saved meeting's style id ("강의", "회의", a custom preset name). */
+export function presetLabelFor(meetingType) {
+  const p = findPreset(presetIdForMeetingType(meetingType));
+  return p ? p.name : '';
+}
+
+// ===== Remembered start preset (the chip selected on the start screen) =====
+export function getStartPresetId() {
+  let saved = {};
+  try { saved = loadSettings() || {}; } catch { saved = {}; }
+  const candidates = [saved.startPresetId, saved.activeQuickPreset?.id, presetIdForMeetingType(saved.meetingPreset)];
+  for (const c of candidates) {
+    const id = migratePresetId(c);
+    if (id && findPreset(id)) return id;
+  }
+  return DEFAULT_PRESET_ID;
+}
+
+export function setStartPresetId(id) {
+  try { saveSettings({ startPresetId: id }); } catch { /* storage unavailable */ }
+}
+
+// ===== Applying a preset =====
+/** Session config for a preset id, with the provisional "9월 27일 강의" title. */
+export function presetConfig(id, date = new Date()) {
+  const preset = findPreset(id);
+  if (!preset) return null;
+  const lang = getAiLanguage() === 'ko' ? 'ko' : 'en';
+  const config = buildQuickPresetConfig(preset, lang);
+  config.title = provisionalTitle(preset.name, date, lang);
+  return config;
 }
 
 /**
- * Render preset cards into `container`. Each card opens the confirm sheet;
- * `beforeOpen` runs first (e.g. to close the launcher).
+ * Put a preset config into the live settings (analysis prompt, chat persona + chips,
+ * context, memo hint) and remember it for next time. Every channel is written, so no
+ * earlier style leaks into this session.
  */
-export function renderPresetGrid(container, { beforeOpen } = {}) {
+export function applyPresetConfig(config, { remember = true } = {}) {
+  const s = state.settings;
+  s.meetingPreset = config.meetingType;
+  s.customPrompt = config.analysisPrompt;
+  s.chatSystemPrompt = config.chatSystemPrompt || '';
+  s.chatPresets = config.chatPresets?.length ? config.chatPresets : null;
+  s.meetingContext = config.context || '';
+  s.activeQuickPreset = { id: config.presetId, name: config.name, prompt: config.analysisPrompt };
+  try {
+    saveSettings({
+      meetingPreset: s.meetingPreset,
+      customPrompt: s.customPrompt,
+      chatSystemPrompt: s.chatSystemPrompt,
+      chatPresets: s.chatPresets,
+      meetingContext: config.baseContext || '',
+      activeQuickPreset: s.activeQuickPreset,
+      // A mid-session type switch is a one-off: it must not change the start screen's chip.
+      ...(remember ? { startPresetId: config.presetId } : {}),
+    });
+  } catch { /* storage unavailable: applies to this session only */ }
+  const ph = $('#memoPlaceholder');
+  if (ph && config.memoHint) ph.textContent = config.memoHint;
+  // The final document follows the session type again (drops a "remake as …" choice)
+  if (state.minutesPromptConfig) state.minutesPromptConfig.docKind = '';
+}
+
+/** Start recording right away with a preset (the start screen's big button). */
+export function startWithPreset(id) {
+  const config = presetConfig(id) || presetConfig(DEFAULT_PRESET_ID);
+  emit('quickPreset:start', config);
+}
+
+// ===== Preset chips =====
+function attachLongPress(el, onLongPress) {
+  let timer = null;
+  let fired = false;
+  const clear = () => { clearTimeout(timer); timer = null; };
+  el.addEventListener('pointerdown', (e) => {
+    if (e.button > 0) return;
+    fired = false;
+    clear();
+    timer = setTimeout(() => { fired = true; timer = null; navigator.vibrate?.(15); onLongPress(); }, LONG_PRESS_MS);
+  });
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => el.addEventListener(ev, clear));
+  // Right-click on desktop; Android also fires contextmenu on long-press
+  el.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    clear();
+    if (!fired) { fired = true; onLongPress(); }
+  });
+  // The click that ends a long-press must not also select the chip
+  el.addEventListener('click', (e) => {
+    if (fired) { e.preventDefault(); e.stopImmediatePropagation(); fired = false; }
+  }, true);
+}
+
+/**
+ * Render preset chips (radio-like buttons) into `container`.
+ * opts: selectedId, onSelect(id, event), onAdd() (adds a "+" chip), onLongPress(preset)
+ * (custom chips only). Returns the rendered presets.
+ */
+export function renderPresetChips(container, { selectedId, onSelect, onAdd, onLongPress } = {}) {
   if (!container) return [];
   const presets = listQuickPresets();
-  const overrides = loadOverrides();
   container.innerHTML = '';
   presets.forEach((p, i) => {
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'qp-card' + (p.builtIn ? '' : ' qp-card-custom');
+    btn.className = 'start-chip' + (p.builtIn ? '' : ' start-chip-custom');
+    btn.setAttribute('role', 'radio');
+    const selected = p.id === selectedId;
+    btn.setAttribute('aria-checked', String(selected));
+    btn.classList.toggle('is-selected', selected);
     btn.dataset.presetId = p.id;
-    const badge = i < 9 ? `<span class="qp-card-key" aria-hidden="true">${i + 1}</span>` : '';
-    const sub = p.builtIn ? p.description : (p.description || t('launcher.my_preset'));
-    btn.innerHTML = `
-      <span class="qp-card-icon">${iconSvg(p.icon)}</span>
-      <span class="qp-card-text">
-        <span class="qp-card-name">${escapeHtml(p.name)}${overrides[p.id] ? ` <span class="qp-card-edited">${escapeHtml(t('qp.edited'))}</span>` : ''}</span>
-        <span class="qp-card-desc">${escapeHtml(sub)}</span>
-      </span>${badge}`;
-    btn.addEventListener('click', () => {
-      beforeOpen?.();
-      openQuickPresetSheet(p.id);
-    });
+    btn.textContent = p.name;
+    const hints = [];
+    if (i < 9) hints.push(String(i + 1));
+    if (!p.builtIn && onLongPress) hints.push(t('start.custom_hint'));
+    if (hints.length) btn.title = hints.join(' · ');
+    btn.addEventListener('click', (e) => onSelect?.(p.id, e));
+    if (!p.builtIn && onLongPress) attachLongPress(btn, () => onLongPress(p));
     container.appendChild(btn);
   });
+  if (onAdd) {
+    const add = document.createElement('button');
+    add.type = 'button';
+    add.className = 'start-chip start-chip-add';
+    add.setAttribute('aria-label', t('start.add_preset'));
+    add.title = t('start.add_preset');
+    add.innerHTML = '<svg class="icon-16" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>';
+    add.addEventListener('click', () => onAdd());
+    container.appendChild(add);
+  }
   return presets;
 }
 
-// ===== Confirm sheet =====
-let current = null; // { preset, defaults: {focus, questions} }
-
-function fillSheet(preset) {
-  const ov = loadOverrides()[preset.id] || null;
-  const focus = ov?.focusPoints ?? preset.focusPoints ?? [];
-  const questions = ov?.chatPresets ?? preset.chatPresets ?? [];
-  $('#qpIcon').innerHTML = iconSvg(preset.icon, 'icon-24');
-  $('#qpTitle').textContent = preset.name;
-  $('#qpDesc').textContent = preset.summary || preset.description || '';
-  const subject = $('#qpSubject');
-  subject.value = '';
-  subject.placeholder = preset.subjectPlaceholder || '';
-  $('#qpFocus').value = focus.join('\n');
-  $('#qpFocus').rows = Math.min(5, Math.max(2, focus.length));
-  $('#qpQuestions').value = questions.join('\n');
-  $('#qpQuestions').rows = Math.min(5, Math.max(2, questions.length));
-  $('#qpReset').hidden = !ov;
+// ===== Custom preset editor (long-press → 수정) =====
+export function openPresetEditor(id, { onSaved } = {}) {
+  const ct = loadCustomTypes().find(c => c.id === id);
+  if (!ct) return;
+  $('#presetEditModal')?.remove();
+  const modal = document.createElement('div');
+  modal.className = 'modal-overlay';
+  modal.id = 'presetEditModal';
+  modal.innerHTML = `
+    <div class="modal preset-edit-sheet" role="dialog" aria-modal="true" aria-labelledby="presetEditTitle">
+      <div class="modal-header">
+        <h3 id="presetEditTitle" data-dialog-title>${escapeHtml(t('start.edit_title'))}</h3>
+        <button class="btn btn-icon" type="button" data-act="close" aria-label="${escapeHtml(t('dialog.cancel'))}">&times;</button>
+      </div>
+      <div class="modal-body preset-edit-body">
+        <label class="preset-edit-field"><span>${escapeHtml(t('start.field_name'))}</span>
+          <input type="text" class="preset-edit-input" data-f="name" maxlength="40" value="${escapeHtml(ct.name || '')}"></label>
+        <label class="preset-edit-field"><span>${escapeHtml(t('start.field_desc'))}</span>
+          <input type="text" class="preset-edit-input" data-f="description" maxlength="80" value="${escapeHtml(ct.description || '')}"></label>
+        <label class="preset-edit-field"><span>${escapeHtml(t('start.field_chips'))}</span>
+          <textarea class="preset-edit-input" data-f="chatPresets" rows="4">${escapeHtml((ct.chatPresets || []).join('\n'))}</textarea></label>
+        <label class="preset-edit-field"><span>${escapeHtml(t('start.field_prompt'))}</span>
+          <textarea class="preset-edit-input preset-edit-prompt" data-f="prompt" rows="8">${escapeHtml(ct.prompt || '')}</textarea></label>
+      </div>
+      <div class="preset-edit-actions">
+        <button class="btn" type="button" data-act="close">${escapeHtml(t('dialog.cancel'))}</button>
+        <button class="btn btn-primary" type="button" data-act="save">${escapeHtml(t('dialog.save'))}</button>
+      </div>
+    </div>`;
+  document.body.appendChild(modal);
+  const field = (f) => modal.querySelector(`[data-f="${f}"]`);
+  const close = () => { modal.remove(); document.removeEventListener('keydown', onKey, true); };
+  const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+  document.addEventListener('keydown', onKey, true);
+  modal.addEventListener('click', (e) => { if (e.target === modal) close(); });
+  modal.querySelectorAll('[data-act="close"]').forEach(b => b.addEventListener('click', close));
+  modal.querySelector('[data-act="save"]').addEventListener('click', () => {
+    const name = field('name').value.trim();
+    if (!name) { field('name').focus(); return; }
+    updateCustomType(id, {
+      name,
+      description: field('description').value.trim(),
+      chatPresets: field('chatPresets').value.split('\n').map(s => s.trim()).filter(Boolean),
+      prompt: field('prompt').value,
+    });
+    emit('customTypes:change');
+    showToast(t('start.saved'), 'success');
+    close();
+    onSaved?.();
+  });
+  requestAnimationFrame(() => field('name').focus());
 }
 
-export function openQuickPresetSheet(presetId) {
-  const modal = $('#quickPresetModal');
-  const preset = findPreset(presetId);
-  if (!modal || !preset) return;
-  current = { preset };
-  fillSheet(preset);
+/** Ask, then delete a custom preset. Resolves true when deleted. */
+export async function deleteCustomPreset(preset) {
+  const ok = await confirmDialog({ message: t('start.delete_confirm', { name: preset.name }), confirmText: t('start.delete'), danger: true });
+  if (!ok) return false;
+  deleteCustomType(preset.id);
+  let saved = {};
+  try { saved = loadSettings() || {}; } catch { /* ignore */ }
+  if (saved.startPresetId === preset.id) setStartPresetId(DEFAULT_PRESET_ID);
+  emit('customTypes:change');
+  showToast(t('start.deleted'), 'success');
+  return true;
+}
+
+// ===== In-recording type switch: header chip "강의 ▾" → sheet with the same chips =====
+function typeSwitchVisible() {
+  return (state.phase === 'recording' || state.phase === 'paused') && state.source !== 'loaded';
+}
+
+export function updateSessionTypeChip() {
+  const chip = $('#sessionTypeChip');
+  if (!chip) return;
+  const show = typeSwitchVisible();
+  chip.hidden = !show;
+  if (!show) return;
+  const name = findPreset(getActivePresetId())?.name || state.settings?.activeQuickPreset?.name || '—';
+  const label = chip.querySelector('.session-type-chip-label');
+  if (label) label.textContent = name;
+  chip.setAttribute('aria-label', t('session_type.aria', { name }));
+}
+
+function openTypeSheet() {
+  const modal = $('#sessionTypeModal');
+  if (!modal) return;
+  renderPresetChips($('#sessionTypeChips'), {
+    selectedId: getActivePresetId(),
+    onSelect: (id) => {
+      modal.hidden = true;
+      switchSessionType(id);
+    },
+  });
   modal.hidden = false;
-  // Primary action takes focus: Enter starts right away (the 2nd tap).
-  requestAnimationFrame(() => $('#qpStart')?.focus());
+  requestAnimationFrame(() => modal.querySelector('.start-chip[aria-checked="true"]')?.focus());
 }
 
-function closeSheet() {
-  const modal = $('#quickPresetModal');
-  if (modal) modal.hidden = true;
-  current = null;
-}
+/**
+ * Change the running session's type: apply the new preset (prompt, chat persona + chips,
+ * context, wording), keep any material the user added to the context, and — unless the
+ * new type is record-only (1:1) — re-run the analysis over the whole transcript.
+ * The final document follows the type at the end. Returns true when the type changed.
+ */
+export function switchSessionType(id) {
+  if (!id || id === getActivePresetId()) return false;
+  const config = presetConfig(id);
+  if (!config) return false;
 
-function readEdits() {
-  return {
-    subject: $('#qpSubject').value.trim(),
-    focusPoints: toLines($('#qpFocus').value),
-    chatPresets: toLines($('#qpQuestions').value),
-  };
-}
+  // Swap only the preset's own background line; keep anything else in the context.
+  const oldBase = String(findPreset(getActivePresetId())?.context || '').trim();
+  const current = state.settings.meetingContext || '';
+  let context = config.baseContext;
+  if (current && current !== oldBase) {
+    context = oldBase && current.includes(oldBase) ? current.replace(oldBase, config.baseContext) : current;
+  }
+  const wasProvisional = state.provisionalTitle && state.meetingTitle === state.provisionalTitle;
+  applyPresetConfig({ ...config, context }, { remember: false });
 
-/** Remember edits to focus/questions (differing from the defaults) for next time. */
-function persistEdits(preset, edits) {
-  const same = sameList(edits.focusPoints, preset.focusPoints || [])
-    && sameList(edits.chatPresets, preset.chatPresets || []);
-  saveOverride(preset.id, same ? null : { focusPoints: edits.focusPoints, chatPresets: edits.chatPresets });
-}
+  if (wasProvisional) {
+    state.meetingTitle = state.provisionalTitle = provisionalTitle(config.name, new Date(state.meetingStartTime || Date.now()), getAiLanguage() === 'ko' ? 'ko' : 'en');
+    const input = $('#meetingTitleInput');
+    if (input) input.value = state.meetingTitle;
+  }
 
-function startFromSheet() {
-  if (!current) return;
-  const { preset } = current;
-  const edits = readEdits();
-  persistEdits(preset, edits);
-  const config = buildQuickPresetConfig(preset, getAiLanguage(), edits);
-  closeSheet();
-  emit('quickPreset:start', config);
-}
-
-function customizeWithAi() {
-  if (!current) return;
-  const { preset } = current;
-  const subject = $('#qpSubject').value.trim();
-  closeSheet();
-  openPromptBuilder({ prefill: subject ? `${preset.name} — ${subject}` : preset.name });
-}
-
-/** Label for the launcher's "current style" line, or '' when the active style isn't a quick preset. */
-export function activeQuickPresetName() {
-  // settings.js rebuilds state.settings from a key whitelist on load, so fall back to storage.
-  let a = state.settings?.activeQuickPreset;
-  if (!a) { try { a = loadSettings().activeQuickPreset; } catch { a = null; } }
-  if (!a || !a.name) return '';
-  return a.prompt === state.settings.customPrompt ? a.name : '';
+  refreshTermVariants();
+  if (!state.chatHistory?.length && state.phase !== 'idle') showChatWaiting();
+  updateSessionTypeChip();
+  const type = getActivePresetType();
+  emit('sessionType:change', { presetId: id, type });
+  if (type !== 'one_on_one' && (state.transcript?.length || state.memos?.length)) {
+    emit('analysis:rerunFresh');
+  }
+  showToast(t('session_type.switched', { name: config.name }), 'success');
+  return true;
 }
 
 export function initQuickStart() {
-  const modal = $('#quickPresetModal');
-  if (!modal) return;
-  $('#qpStart').addEventListener('click', startFromSheet);
-  $('#qpAiCustom').addEventListener('click', customizeWithAi);
-  $('#qpCloseBtn').addEventListener('click', closeSheet);
-  $('#qpReset').addEventListener('click', () => {
-    if (!current) return;
-    saveOverride(current.preset.id, null);
-    fillSheet(current.preset);
-    $('#qpStart')?.focus();
+  const chip = $('#sessionTypeChip');
+  chip?.addEventListener('click', openTypeSheet);
+  on('session:transition', () => updateSessionTypeChip());
+  on('customTypes:change', () => updateSessionTypeChip());
+
+  // AI preset builder saved a new preset → it becomes the selected chip (optionally starts)
+  on('preset:saved', ({ id, start } = {}) => {
+    if (!id) return;
+    setStartPresetId(id);
+    if (start && state.phase === 'idle') startWithPreset(id);
+    else if (state.phase === 'idle') emit('launcher:open');
   });
-  modal.addEventListener('click', (e) => { if (e.target === modal) closeSheet(); });
-  // Enter in the single-line subject field = start (textareas keep Enter for new lines).
-  $('#qpSubject').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); startFromSheet(); }
-  });
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !modal.hidden) closeSheet();
-  });
-  // Builder scenario chips and other entry points open a preset by id.
-  on('quickPreset:open', (id) => openQuickPresetSheet(id));
 }

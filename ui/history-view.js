@@ -3,8 +3,10 @@
 // matching the original ui.js implementation.
 
 import { state, emit } from '../event-bus.js';
-import { t, getDateLocale } from '../i18n.js';
+import { t, getDateLocale, getLanguage } from '../i18n.js';
+import { getQuickPreset, localizePreset } from '../quick-presets.js';
 import { confirmDialog, promptDialog } from './dialogs.js';
+import { closeViewer } from '../ui.js';
 import { renderMarkdown } from '../chat.js';
 import { getLinkedMeetings, linkMeetings, unlinkMeetings, listMeetings as storageListMeetings, listDeletedMeetings, loadCustomTypes } from '../storage.js';
 import { formatTime, escapeHtml } from '../utils.js';
@@ -12,7 +14,14 @@ import { formatTime, escapeHtml } from '../utils.js';
 /** Display name for a stored preset id (copilot / minutes / learning / custom_…), never the raw id. */
 export function presetLabel(presetId) {
   const builtIn = { copilot: 'settings.preset_copilot', minutes: 'settings.preset_minutes', learning: 'settings.preset_learning' };
-  if (!presetId) return t('settings.preset_copilot');
+  if (!presetId) presetId = 'copilot'; // old sessions without a type were the default meeting style
+  // Current built-ins (강의 / 회의 / 1:1 대화) — also covers their style ids and old preset ids
+  if (!String(presetId).startsWith('custom_')) {
+    try {
+      const qp = getQuickPreset(presetId);
+      if (qp) return localizePreset(qp, getLanguage()).name;
+    } catch { /* fall through to the legacy labels */ }
+  }
   if (builtIn[presetId]) return t(builtIn[presetId]);
   try {
     const ct = loadCustomTypes().find(c => c.id === presetId);
@@ -362,6 +371,7 @@ export function renderHistoryGrid(meetings, { searchTerm = '', filterType = '', 
     `;
     grid.appendChild(empty);
     $('#btnHistoryEmptyStart')?.addEventListener('click', () => {
+      delete $('#historyModal').dataset.origin;
       $('#historyModal').hidden = true;
       emit('launcher:open');
     });
@@ -605,6 +615,8 @@ export function renderMeetingViewer(meeting) {
   const analysisContainer = $('#viewerAnalysis');
   const metaContainer = $('#viewerMeta');
   $('#viewerTitle').textContent = meeting.title || t('viewer.title');
+  // Section label shown when the columns stack on a phone (styles.css, ≤760px)
+  if (transcriptContainer) transcriptContainer.dataset.title = t('panel.transcript');
 
   // Render badges (date + type)
   const badgesEl = $('#viewerBadges');
@@ -661,10 +673,7 @@ export function renderMeetingViewer(meeting) {
   const btnBack = $('#btnViewerBack');
   if (btnBack) {
     btnBack.textContent = t('viewer.back_to_list');
-    btnBack.onclick = () => {
-      $('#viewerModal').hidden = true;
-      $('#historyModal').hidden = false;
-    };
+    btnBack.onclick = () => closeViewer({ toList: true });
   }
 
   // Keyboard: ArrowLeft/Right for navigation

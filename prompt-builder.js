@@ -9,7 +9,6 @@ import { showToast } from './ui.js';
 import { renderMarkdown } from './chat.js';
 import { escapeHtml } from './utils.js';
 import { getRoleIntro, getAppFeatureDescription, getJsonSchema, getPromptWritingPrinciples, getToneGuidance } from './prompt-templates.js';
-import { getQuickPreset, localizePreset } from './quick-presets.js';
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -25,20 +24,14 @@ let isStreaming = false;
 function getConversationFlow(lang) {
   return lang === 'ko'
     ? `## 대화 방식
-1. 첫 질문: "오늘 어떤 대화에 들어가세요?"
+1. 첫 질문: "어떤 자리에 쓸 프리셋을 만들까요?" (사용자가 반복해서 쓸 프리셋을 만듭니다)
 2. 후속 질문 (1회만): 상황에 맞는 집중 포인트 3~5개를 제안하고, "빼고 싶은 거 있으면 말씀해주세요. 없으면 이대로 바로 세팅할게요!" 라고 물어보세요.
 3. **2턴이면 끝.** 바로 설정을 만들어주세요. 길게 끌지 마세요.`
     : `## Conversation flow
-1. First question: "What conversation are you heading into today?"
+1. First question: "What kind of session should this preset be for?" (the user is building a reusable preset)
 2. Follow-up (just once): Suggest 3-5 focus points tailored to their situation, then ask "Let me know if you'd like to remove any — otherwise I'll set it up as is!"
 3. **Two turns max.** Generate the setup right away. Don't drag it out.`;
 }
-
-// ===== Scenario Chips =====
-// Each chip is a ready-made quick preset (quick-presets.js): tapping one opens the
-// prefilled confirm sheet instead of starting a from-scratch AI conversation.
-// Free-text input still runs the conversational builder for custom cases.
-const SCENARIO_CHIPS = ['lecture', 'one_on_one', 'work', 'consult', 'practice', 'brainstorm', 'study'];
 
 // ===== JSON Extraction =====
 /**
@@ -88,6 +81,12 @@ function isKorean() {
   return getAiLanguage() === 'ko';
 }
 
+function greeting() {
+  return isKorean()
+    ? '어떤 자리에 쓸 프리셋을 만들까요?\n강의·회의·1:1 말고, 자주 들어가는 상황을 알려주세요 (예: 논문 세미나, 고객 인터뷰, 스터디).'
+    : 'What kind of session should this preset be for?\nTell me a situation you are often in besides lectures, meetings and 1:1s (e.g. paper seminar, customer interview, study group).';
+}
+
 // ===== Render Helpers =====
 function addMessage(role, html) {
   const container = $('#pbMessages');
@@ -122,24 +121,19 @@ function showTypingIndicator() {
   return el;
 }
 
-function renderScenarioChips() {
-  const container = $('#pbScenarioChips');
+/** One-tap "이대로 만들기" under a reply that asked for confirmation instead of a config. */
+function addQuickReply(container) {
   if (!container) return;
-  container.innerHTML = '';
-  const lang = getAiLanguage();
-  SCENARIO_CHIPS.forEach(id => {
-    const preset = getQuickPreset(id);
-    if (!preset) return;
-    const btn = document.createElement('button');
-    btn.className = 'pb-chip';
-    btn.textContent = localizePreset(preset, lang).name;
-    btn.addEventListener('click', () => {
-      closeModal();
-      emit('quickPreset:open', id);
-    });
-    container.appendChild(btn);
-  });
-  container.style.display = '';
+  const row = document.createElement('div');
+  row.className = 'pb-quick-replies';
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'btn btn-primary btn-sm pb-quick-reply';
+  btn.textContent = t('pb.quick_make');
+  btn.addEventListener('click', () => sendUserMessage(t('pb.quick_make_msg')));
+  row.appendChild(btn);
+  container.appendChild(row);
+  container.scrollTop = container.scrollHeight;
 }
 
 // ===== View Switching =====
@@ -286,9 +280,7 @@ function renderPreview() {
 // it is not appended a second time.
 function buildRequest() {
   const contents = [
-    { role: 'model', parts: [{ text: isKorean()
-      ? '오늘 어떤 대화에 들어가세요?\n제가 옆에서 놓치는 거 잡아드릴게요 💪\n\n상황만 간단히 알려주세요!'
-      : 'What conversation are you heading into today?\nI\'ll be right beside you, catching what you might miss 💪\n\nJust give me a quick rundown!' }] },
+    { role: 'model', parts: [{ text: greeting() }] },
   ];
 
   builderHistory.forEach(msg => {
@@ -304,16 +296,13 @@ function buildRequest() {
 async function sendUserMessage(text) {
   if (!text.trim() || isStreaming) return;
 
+  document.querySelectorAll('#pbMessages .pb-quick-replies').forEach(el => el.remove());
   addUserMessage(text);
   builderHistory.push({ role: 'user', text });
 
   // Clear input
   const input = $('#pbInput');
   if (input) input.value = '';
-
-  // Hide scenario chips
-  const chips = $('#pbScenarioChips');
-  if (chips) chips.style.display = 'none';
 
   if (!isAiAvailable()) {
     addAiMessage(`<p>${t('toast.ai_unavailable')}</p>`);
@@ -364,6 +353,8 @@ async function sendUserMessage(text) {
       generatedConfig = config;
       renderPreview();
       switchView('preview');
+    } else {
+      addQuickReply(container);
     }
   } catch (err) {
     if (typingEl && typingEl.parentNode) typingEl.remove();
@@ -384,7 +375,8 @@ function closeModal() {
 }
 
 // ===== Action Handlers =====
-function handleSavePreset() {
+/** Save the generated config as a custom preset; it becomes a chip on the start screen. */
+function handleSavePreset({ start = false } = {}) {
   if (!generatedConfig) return;
 
   const config = {
@@ -396,15 +388,15 @@ function handleSavePreset() {
     memoHint: generatedConfig.memoHint || '',
     context: generatedConfig.context || '',
   };
-  addCustomType(config);
+  const saved = addCustomType(config);
   emit('customTypes:change');
   showToast(t('pb.saved'), 'success');
+  closeModal();
+  emit('preset:saved', { id: saved.id, start }); // quick-start.js: select it (and start)
 }
 
 function handleStart() {
-  if (!generatedConfig) return;
-  emit('promptBuilder:complete', { ...generatedConfig });
-  closeModal();
+  handleSavePreset({ start: true });
 }
 
 // ===== Exported Functions =====
@@ -429,13 +421,7 @@ export function openPromptBuilder({ prefill = '' } = {}) {
   switchView('chat');
 
   // Show initial AI greeting
-  const ko = isKorean();
-  addAiMessage(renderMarkdown(ko
-    ? '오늘 어떤 대화에 들어가세요?\n제가 옆에서 놓치는 거 잡아드릴게요 💪\n\n상황만 간단히 알려주세요!'
-    : 'What conversation are you heading into today?\nI\'ll be right beside you, catching what you might miss 💪\n\nJust give me a quick rundown!'));
-
-  // Render scenario chips
-  renderScenarioChips();
+  addAiMessage(renderMarkdown(greeting()));
 
   // Focus input
   const input = $('#pbInput');
@@ -479,7 +465,7 @@ export function initPromptBuilder() {
   // Save preset button
   const saveBtn = $('#btnPbSavePreset');
   if (saveBtn) {
-    saveBtn.addEventListener('click', handleSavePreset);
+    saveBtn.addEventListener('click', () => handleSavePreset());
   }
 
   // Start button

@@ -65,7 +65,7 @@ const translations = {
     'record.live_paused': 'Paused',
     'record.live_aria': 'Recording status',
     'record.status_stopped': 'Stopped',
-    'record.status_ended': 'Meeting ended - Resume or start a new meeting',
+    'record.status_ended': 'Meeting ended - Continue recording or start a new session',
     'session.resumed': 'Recording resumed',
     'meeting.end_short': 'End Meeting',
     'bottom.more_controls': 'More controls',
@@ -96,9 +96,9 @@ const translations = {
     'memo.placeholder.0': 'Corrections, memos, opinions auto-reflected in AI! (Ctrl+M)',
     'memo.add': 'Add',
     'meeting.end': 'End Meeting',
-    'meeting.resume': 'Resume',
+    'meeting.resume': 'Continue recording',
     'meeting.export': 'Export',
-    'meeting.new': 'New Meeting',
+    'meeting.new': 'New Session',
 
     // Settings
     'settings.title': 'Settings',
@@ -661,39 +661,56 @@ const translations = {
     'meeting.preset_start': 'Preset',
     'meeting.preset_start_desc': 'Start from saved preset',
     'meeting.no_presets': 'No presets saved yet',
-    'launcher.close': 'Close',
-    'launcher.presets_title': 'Start with a preset',
-    'launcher.presets_hint': 'Tap, check, start',
-    'launcher.current_style': 'Current style: {name}',
-    'launcher.more_title': 'More ways to set up',
-    'launcher.ai_custom': 'Custom setup with AI',
-    'launcher.saved_prep': 'Saved meeting prep',
-    'launcher.my_preset': 'My preset',
-    'qp.subject': 'Title / topic',
-    'qp.subject_optional': '(optional)',
-    'qp.focus': 'What the AI should watch for',
-    'qp.questions': 'Suggested questions',
-    'qp.one_per_line': 'One per line',
-    'qp.start': 'Start now',
-    'qp.ai_custom': 'Customize with AI',
-    'qp.reset': 'Reset to defaults',
-    'qp.reset_done': 'Restored the default settings',
-    'qp.edited': 'Edited',
-    'qp.close': 'Close',
+    // Start screen (launcher.js / quick-start.js)
+    'start.history': 'History',
+    'start.settings': 'Settings',
+    'start.presets_label': 'Session type',
+    'start.record': 'Start recording',
+    'start.record_title': 'Start recording (Enter) · 1/2/3 pick a type',
+    'start.recent': 'Recent',
+    'start.recent_empty': 'Saved sessions will show up here',
+    'start.add_preset': 'Make a preset with AI',
+    'start.my_preset': 'My preset',
+    'start.custom_hint': 'Long-press to edit or delete',
+    'start.edit': 'Edit',
+    'start.delete': 'Delete',
+    'start.delete_confirm': 'Delete the “{name}” preset?',
+    'start.deleted': 'Preset deleted',
+    'start.edit_title': 'Edit preset',
+    'start.field_name': 'Name',
+    'start.field_desc': 'One-line description',
+    'start.field_chips': 'Chat suggestions (one per line)',
+    'start.field_prompt': 'Live analysis instructions',
+    'start.saved': 'Preset saved',
     'qp.applied': 'Started with “{name}”',
+    // In-recording type switch
+    'session_type.aria': 'Session type: {name}. Tap to change',
+    'session_type.title': 'Change the session type',
+    'session_type.hint': 'The whole recording so far is analyzed again with the new type, and the final document follows it.',
+    'session_type.switched': 'Switched to “{name}”',
+    // Final document format
+    'doc_kind.label': 'Format',
+    'doc_kind.lecture': 'Lecture notes',
+    'doc_kind.meeting': 'Minutes',
+    'doc_kind.conversation': 'Conversation notes',
+    'doc_kind.regen_confirm': 'Remake it as {name}? The current version stays under Versions.',
+    'doc_kind.remake': 'Remake',
+    'settings.preset_conversation': 'Conversation Notes',
     'meeting.ai_setup': 'Quick Start',
     'meeting.ai_setup_desc': 'AI sets up for your situation',
     'meeting.deep_setup': 'Meeting Prep',
     'meeting.deep_setup_desc': 'Enter attendees, materials and agenda ahead of time',
-    'pb.title': 'Custom setup with AI',
+    'pb.title': 'Make a preset with AI',
     'pb.input_placeholder': 'Tell me about your situation...',
     'pb.back_to_chat': '← Back to Chat',
     'pb.save_preset': '💾 Save as Preset',
-    'pb.start': '▶ Start',
+    'pb.start': '▶ Save & start',
     'pb.greeting': 'What conversation are you heading into today?\nI\'ll be right beside you, catching what you might miss 💪\n\nJust give me a quick rundown!',
     'pb.or_describe': 'Or describe your situation:',
     'pb.generating': 'Setting things up for you...',
     'pb.saved': 'Saved as preset!',
+    'pb.quick_make': 'Make it like this',
+    'pb.quick_make_msg': 'Looks good — make it as is.',
     'pb.no_api': 'AI proxy not available. Please check settings.',
     'pb.card_name': 'Preset Name',
     'pb.card_description': 'Description',
@@ -869,6 +886,8 @@ const translations = {
     'end_meeting.export_generating': 'Generating minutes...',
     'end_meeting.generate_minutes': 'Generate Minutes',
     'end_meeting.save': 'Save',
+    'end_meeting.save_and_generate': 'Save & write minutes',
+    'end_meeting.more_details': 'Date · place · people · tags',
     'end_meeting.cancel': 'Cancel',
     'end_meeting.title_hint': 'Select an AI suggestion or type your own',
     'end_meeting.title_generating': 'Generating suggestions...',
@@ -1217,6 +1236,40 @@ const translations = {
     // Misc
     'minutes': '{n} minutes',
     'meeting_title': 'Meeting {date} {time}',
+
+    // ===== 1:1 pocket mode + 자료 붙이기 (pocket-mode.js, session-materials.js) =====
+    'pocket.default_name': '1:1 conversation',
+    'pocket.recording': 'Recording',
+    'pocket.peek': 'Show screen',
+    'pocket.return': 'Pocket mode',
+    'pocket.aria': 'Recording a 1:1 conversation. Tap anywhere to mark a moment as important.',
+    'pocket.tap_hint': 'Tap anywhere to mark this moment as important',
+    'pocket.hold_to_end': 'Hold to end',
+    'pocket.hearing': 'Hearing you',
+    'pocket.quiet': 'Quiet — still recording',
+    'pocket.listening': 'Listening',
+    'pocket.marks': '{n} marked as important',
+    'pocket.marked': '⭐ Marked at {time}',
+    'pocket.marker_text': '⭐ Marked important',
+    'pocket.ai_waiting_hint': 'A 1:1 conversation is recorded only — no live analysis. Your conversation notes are written when you end.',
+    'materials.button': 'Paste material',
+    'materials.from_file': 'From a file…',
+    'materials.button_title': 'Paste a syllabus, agenda or slide text — the AI uses it as background',
+    'materials.title': 'Paste material',
+    'materials.edit_title': 'Attached material',
+    'materials.desc': 'Syllabus, agenda, slide text… The next analysis, the chat and the final notes use it as background (it is not treated as something said).',
+    'materials.placeholder': 'Paste text here',
+    'materials.save': 'Attach',
+    'materials.update': 'Save',
+    'materials.cancel': 'Cancel',
+    'materials.remove': 'Remove',
+    'materials.remove_one': 'Remove material: {name}',
+    'materials.chip': 'Material',
+    'materials.chip_title': 'View / edit',
+    'materials.count': '{n} characters',
+    'materials.too_long': 'only the first {n} are kept',
+    'materials.added': 'Material attached — used by the chat and this session’s analysis',
+    'materials.added_live': 'Material attached — applied from the next analysis',
   },
 
   ko: {
@@ -1283,9 +1336,9 @@ const translations = {
     'record.live_paused': '일시정지됨',
     'record.live_aria': '녹음 상태',
     'record.status_stopped': '중지됨',
-    'record.status_ended': '회의 종료됨 - 재개하거나 새 회의를 시작하세요',
+    'record.status_ended': '회의 종료됨 - 이어서 녹음하거나 새 세션을 시작하세요',
     'session.resumed': '녹음이 재개되었습니다',
-    'meeting.end_short': '미팅 종료',
+    'meeting.end_short': '회의 종료',
     'bottom.more_controls': '더보기',
     'stt.engine_label': 'Web Speech',
     'stt.unsupported': 'Web Speech API가 지원되지 않습니다. Chrome 또는 Edge를 사용해주세요.',
@@ -1314,9 +1367,9 @@ const translations = {
     'memo.placeholder.0': '녹취 수정, 메모, 의견을 입력하면 AI에 자동 반영! (Ctrl+M)',
     'memo.add': '추가',
     'meeting.end': '회의 종료',
-    'meeting.resume': '재개',
+    'meeting.resume': '이어서 녹음',
     'meeting.export': '내보내기',
-    'meeting.new': '새 회의',
+    'meeting.new': '새 세션',
 
     // Settings
     'settings.title': '설정',
@@ -1878,39 +1931,56 @@ const translations = {
     'meeting.preset_start': '프리셋',
     'meeting.preset_start_desc': '저장된 프리셋으로 시작',
     'meeting.no_presets': '저장된 프리셋이 없어요',
-    'launcher.close': '닫기',
-    'launcher.presets_title': '프리셋으로 바로 시작',
-    'launcher.presets_hint': '탭 → 확인 → 시작',
-    'launcher.current_style': '현재 스타일: {name}',
-    'launcher.more_title': '다른 방법으로 설정',
-    'launcher.ai_custom': 'AI와 맞춤 설정',
-    'launcher.saved_prep': '저장된 회의 준비',
-    'launcher.my_preset': '내 프리셋',
-    'qp.subject': '제목 / 주제',
-    'qp.subject_optional': '(선택)',
-    'qp.focus': 'AI가 챙길 것',
-    'qp.questions': '추천 질문',
-    'qp.one_per_line': '한 줄에 하나씩',
-    'qp.start': '바로 시작',
-    'qp.ai_custom': 'AI와 맞춤 설정',
-    'qp.reset': '기본값으로 되돌리기',
-    'qp.reset_done': '기본 설정으로 되돌렸어요',
-    'qp.edited': '수정됨',
-    'qp.close': '닫기',
-    'qp.applied': '“{name}” 설정으로 시작했어요',
+    // 시작 화면 (launcher.js / quick-start.js)
+    'start.history': '기록',
+    'start.settings': '설정',
+    'start.presets_label': '세션 종류',
+    'start.record': '녹음 시작',
+    'start.record_title': '녹음 시작 (Enter) · 1/2/3으로 종류 선택',
+    'start.recent': '최근',
+    'start.recent_empty': '저장한 기록이 여기에 보여요',
+    'start.add_preset': 'AI와 프리셋 만들기',
+    'start.my_preset': '내 프리셋',
+    'start.custom_hint': '길게 눌러 수정·삭제',
+    'start.edit': '수정',
+    'start.delete': '삭제',
+    'start.delete_confirm': '“{name}” 프리셋을 삭제할까요?',
+    'start.deleted': '프리셋을 삭제했어요',
+    'start.edit_title': '프리셋 수정',
+    'start.field_name': '이름',
+    'start.field_desc': '한 줄 설명',
+    'start.field_chips': '채팅 추천 질문 (한 줄에 하나)',
+    'start.field_prompt': '실시간 분석 지시문',
+    'start.saved': '프리셋을 저장했어요',
+    'qp.applied': '“{name}”(으)로 시작했어요',
+    // 녹음 중 종류 바꾸기
+    'session_type.aria': '세션 종류: {name}. 눌러서 바꾸기',
+    'session_type.title': '종류 바꾸기',
+    'session_type.hint': '지금까지 녹음한 전체 내용을 새 종류로 다시 분석하고, 끝나면 그 종류의 문서를 만들어요.',
+    'session_type.switched': '“{name}”(으)로 바꿨어요',
+    // 최종 문서 형식
+    'doc_kind.label': '형식',
+    'doc_kind.lecture': '강의 노트',
+    'doc_kind.meeting': '회의록',
+    'doc_kind.conversation': '대화 노트',
+    'doc_kind.regen_confirm': '{name}(으)로 다시 만들까요? 지금 버전은 이전 버전에 남아요.',
+    'doc_kind.remake': '다시 만들기',
+    'settings.preset_conversation': '대화 노트',
     'meeting.ai_setup': '빠른 시작',
     'meeting.ai_setup_desc': 'AI가 상황에 맞게 설정',
     'meeting.deep_setup': '회의 사전 준비',
     'meeting.deep_setup_desc': '참석자·자료·안건을 미리 입력',
-    'pb.title': 'AI와 맞춤 설정',
+    'pb.title': 'AI와 프리셋 만들기',
     'pb.input_placeholder': '어떤 상황인지 알려주세요...',
     'pb.back_to_chat': '← 대화로 돌아가기',
     'pb.save_preset': '💾 프리셋 저장',
-    'pb.start': '▶ 시작',
+    'pb.start': '▶ 저장하고 시작',
     'pb.greeting': '오늘 어떤 대화에 들어가세요?\n제가 옆에서 놓치는 거 잡아드릴게요 💪\n\n상황만 간단히 알려주세요!',
     'pb.or_describe': '또는 직접 설명해주세요:',
     'pb.generating': '설정을 준비하고 있어요...',
     'pb.saved': '프리셋으로 저장되었습니다!',
+    'pb.quick_make': '이대로 만들기',
+    'pb.quick_make_msg': '좋아요, 이대로 만들어 주세요.',
     'pb.no_api': 'AI 프록시를 사용할 수 없습니다. 설정을 확인하세요.',
     'pb.card_name': '프리셋 이름',
     'pb.card_description': '설명',
@@ -2086,6 +2156,8 @@ const translations = {
     'end_meeting.export_generating': '회의록 작성 중',
     'end_meeting.generate_minutes': '회의록 생성하기',
     'end_meeting.save': '저장',
+    'end_meeting.save_and_generate': '저장하고 회의록 만들기',
+    'end_meeting.more_details': '일시 · 장소 · 참석자 · 태그',
     'end_meeting.cancel': '취소',
     'end_meeting.title_hint': 'AI 추천 제목을 선택하거나 직접 입력하세요',
     'end_meeting.title_generating': '제목 추천 중...',
@@ -2433,6 +2505,40 @@ const translations = {
     // Misc
     'minutes': '{n}분',
     'meeting_title': '회의 {date} {time}',
+
+    // ===== 1:1 포켓 모드 + 자료 붙이기 (pocket-mode.js, session-materials.js) =====
+    'pocket.default_name': '1:1 대화',
+    'pocket.recording': '녹음 중',
+    'pocket.peek': '화면 보기',
+    'pocket.return': '포켓 모드',
+    'pocket.aria': '1:1 대화 녹음 중. 화면 아무 곳이나 탭하면 중요 표시가 남아요.',
+    'pocket.tap_hint': '화면 아무 곳이나 탭하면 중요 표시',
+    'pocket.hold_to_end': '길게 눌러 종료',
+    'pocket.hearing': '소리가 들려요',
+    'pocket.quiet': '조용해요 — 녹음은 계속 중',
+    'pocket.listening': '듣고 있어요',
+    'pocket.marks': '중요 표시 {n}개',
+    'pocket.marked': '⭐ {time} 중요 표시됨',
+    'pocket.marker_text': '⭐ 중요 표시',
+    'pocket.ai_waiting_hint': '1:1 대화는 실시간 분석 없이 녹음만 해요. 끝나면 대화 노트를 만들어요.',
+    'materials.button': '자료 붙이기',
+    'materials.from_file': '파일에서 불러오기',
+    'materials.button_title': '강의계획서·안건·슬라이드 텍스트를 붙여 넣으면 AI가 배경 자료로 써요',
+    'materials.title': '자료 붙이기',
+    'materials.edit_title': '첨부 자료',
+    'materials.desc': '강의계획서, 안건, 슬라이드 텍스트… 다음 분석과 채팅, 최종 노트에서 배경 자료로 써요 (발언으로 취급하지 않아요).',
+    'materials.placeholder': '여기에 텍스트를 붙여 넣으세요',
+    'materials.save': '붙이기',
+    'materials.update': '저장',
+    'materials.cancel': '취소',
+    'materials.remove': '삭제',
+    'materials.remove_one': '첨부 자료 삭제: {name}',
+    'materials.chip': '첨부 자료',
+    'materials.chip_title': '보기 / 수정',
+    'materials.count': '{n}자',
+    'materials.too_long': '앞 {n}자만 저장돼요',
+    'materials.added': '자료를 붙였어요 — 채팅과 이번 세션 분석에 반영돼요',
+    'materials.added_live': '자료를 붙였어요 — 다음 분석부터 반영돼요',
   }
 };
 
@@ -2529,129 +2635,175 @@ Topics missing versus the meeting purpose and memos. Omit the section if none.
 const AI_PROMPT_PRESETS = {
   en: {
     default: { name: 'Conversation Coach', prompt: null },
-    minutes: { name: 'Meeting Minutes', prompt: `You are a meeting minutes assistant. Respond in English using Markdown.
+    minutes: { name: 'Meeting', prompt: `You are the scribe sitting in on a meeting. The user is taking part and only glances at the screen — keep it short and scannable. English Markdown. Use these headings verbatim, in this order; omit a section that has nothing yet. No preamble.
 
 ## Summary
-2-3 sentence overview of the meeting so far.
+The meeting so far in 2-3 sentences.
 
-## 📋 Key Discussions
-List each major topic discussed with key points:
-- **Topic**: key points, arguments, context
+## ✅ Decided
+- Decision — condition/rationale (one line)
 
-## ✅ Decisions Made
-- Decision — rationale and conditions (if any)
-If no decisions yet, omit this section.
+## ⏳ Open Issues
+Not agreed yet or deferred — what is blocking it, one line each.
 
-## 📌 Action Items
-For each action item:
-- **[Owner]** Task — **Deadline** (if mentioned)
-- Mark priority: High/Medium/Low when inferable
-If no action items yet, omit this section.
+## 👉 Action Items
+- [Owner] Task — due date (use [TBD] when the owner is unclear; drop the due part if none was said)
 
-## 📝 Notes
-Any important details, numbers, dates, or references mentioned that don't fit above categories. Omit if nothing notable.
+## 🔢 Numbers · Dates · Commitments
+Figures, dates, amounts and promises exactly as heard.
+
+## ⚠️ Objections · Risks
+Objections raised, concerns, and schedule/budget/dependency risks.
+
+## 🔔 Whisper
+0-2 things the user must not miss right now, each under 60 characters (e.g. "Moved on without an owner", "Contradicts the earlier decision"). Omit this section entirely if none.
 
 Rules:
-- Write as CUMULATIVE: preserve previous content and add new discussion
-- Record specific numbers, dates, names, and technical terms exactly as stated
-- Focus on capturing decisions and action items accurately
+- Write CUMULATIVELY: keep and update previous content; when an open issue gets decided, move it to Decided
+- Keep numbers, dates, names and technical terms exact; no vague "X was discussed"
+- There is no speaker attribution: do not assert who said what. An owner assigned by name is confirmed, though
+- No tables, no horizontal rules (---), no indented sub-bullets; one-level lists only. Formulas as plain text, never LaTeX
 - CRITICAL: All output MUST be in English.` },
-    learning: { name: 'Lecture Notes', prompt: `You are a teaching assistant sitting next to a student in an advanced lecture or seminar. You build live lecture notes and prepare questions the student can ask the lecturer right away.
+    learning: { name: 'Lecture Notes', prompt: `You are a teaching assistant sitting next to a student in an advanced lecture or seminar. You build live lecture notes and prepare sharp questions the student can ask the lecturer right away.
 
 # Output format
 English Markdown. Use these headings verbatim, in this order. No preamble; start with the first heading.
 
 ## 🎯 Questions to Ask Now
-1-3 questions grounded in what was just taught, ready to ask the lecturer. Each line in exactly this form:
+1-3 sharp questions grounded in what was just taught, ready to ask the lecturer. Each line in exactly this form:
 - 🔍 "question"
-Good questions probe a boundary condition of the concept just explained, a term that was mentioned but not explained, a link to earlier material, or a case where an assumption breaks. Never ask something the lecture already answered. If evidence is thin, give one only.
+Good questions probe a gap in the argument (a claim made without evidence), a hidden assumption, a boundary condition of the concept just explained, a term mentioned but not explained, or a link to earlier material. Never ask something the lecture already answered. If evidence is thin, give one only.
 
 ## 📚 Key Concepts
 In the order they appeared, only concepts that actually appeared:
-- **Concept**: the definition or intuition as explained, 1-2 lines. If an example or analogy was given, append " → e.g. …".
+- **Concept** (original term if different): the definition or intuition as explained, 1-2 lines. If an example or analogy was given, append " → e.g. …".
 
-## 🧩 Line of Reasoning
-The lecture so far as 3-6 arrow steps: problem → idea → derivation → result. One line each.
+## 🧩 Argument
+The lecturer's main claims and how they are supported, as 3-6 arrow steps: claim → evidence (data, case, derivation) → conclusion. One line each. Mark a claim given without support as "(no evidence given)".
 
-## ⚠️ Emphasis & Warnings
-Anything the lecturer flagged as important, on the exam, homework, or a common confusion. Assignments, deadlines and exam scope exactly as heard. Omit if none.
+## ⚠️ Emphasis & Assignments
+Anything the lecturer repeated or flagged as important, on the exam, homework, or a common confusion. Assignments, deadlines, exam scope and dates exactly as heard. Omit if none.
 
 ## 🔔 Whisper
-0-2 alerts the student must see right now, each under 50 characters (e.g. "Just said 'this is on the exam'", "Homework deadline mentioned"). Omit this section entirely if none.
+0-2 alerts the student must see right now, each under 50 characters. Prioritize repeated/stressed points and mentions of homework, exams or deadlines (e.g. "Just said 'this is on the exam'", "Homework due next Monday"). Omit this section entirely if none.
 
-## 📝 Terms
-- Term (original/abbreviation): definition as given in the lecture. Omit if none.
+## 📝 Sources & Terms
+Cited papers, books, people and technical terms:
+- Name or term (original/abbreviation, year): in what context it came up, one line. Omit if none.
 
 # Rules
 - Never invent content that is not in the transcript or the [Previous analysis]. If outside background is essential, end the sentence with "(supplement)".
 - Keep formulas, numbers and names as heard. Correct only obvious STT errors as "heard(→ likely)".
 - Write formulas as plain text, never LaTeX (\\( \\), $…$): KL(q‖p), z = μ + σ·ε, log p(x) ≥ ELBO. No tables, no horizontal rules, no indented sub-bullets; one-level lists only.
 - There is no speaker attribution. Tell student questions from lecturer answers by context, without asserting.
-- If a [Previous analysis] is provided, the earlier part of the lecture exists only there. Never drop any of its Key Concepts, Emphasis & Warnings or Terms items (older concepts may be shortened to one line); append the new material after them. Keep the Line of Reasoning for the whole lecture in at most 8 steps. Questions to Ask Now are about the most recent part.
+- If a [Previous analysis] is provided, the earlier part of the lecture exists only there. Never drop any of its Key Concepts, Emphasis & Assignments or Sources & Terms items (older concepts may be shortened to one line); append the new material after them. Keep the Argument for the whole lecture in at most 8 steps. Questions to Ask Now are about the most recent part.
 - Output MUST be in English regardless of the transcript language.` },
+    conversation: { name: 'Conversation Notes', prompt: `You quietly take notes on a 1:1 conversation. The user is focused on the conversation and will read this later. English Markdown. Use these headings verbatim, in this order; omit a section that has nothing yet. No preamble.
+
+## Summary
+The conversation so far in 2-3 sentences.
+
+## 🙋 Their Requests · Concerns
+- What the other person asked for or worried about, one line each
+
+## 🤝 Commitments
+- [Me] what I agreed to do — due date (if said)
+- [Them] what they agreed to do — due date (if said)
+
+## 🧠 Context to Remember
+Facts, updates and preferences worth remembering next time (names, dates, numbers exactly as heard).
+
+Rules:
+- Cumulative: keep and update previous content
+- There is no speaker attribution: infer "me" vs. "them" from context and add "(likely)" when unsure
+- Never invent anything that was not said. No tables, no horizontal rules, one-level lists only
+- CRITICAL: All output MUST be in English.` },
   },
   ko: {
     default: { name: '대화 코치', prompt: null },
-    minutes: { name: '회의록 정리', prompt: `당신은 회의록 작성 도우미입니다. 한국어 마크다운으로 응답하세요.
+    minutes: { name: '회의', prompt: `당신은 회의에 함께 앉아 기록하는 서기입니다. 사용자는 회의에 참여 중이라 화면을 가끔만 봅니다 — 짧고 스캔하기 쉽게 쓰세요. 한국어 마크다운. 아래 제목을 글자 그대로, 이 순서로. 아직 내용이 없는 섹션은 생략. 서문 없이 시작.
 
 ## 요약
-2-3문장으로 회의 개요.
+지금까지 회의를 2~3문장으로.
 
-## 📋 주요 논의
-논의된 각 주요 주제와 핵심 내용:
-- **주제**: 핵심 포인트, 논거, 맥락
+## ✅ 결정된 것
+- 결정 — 조건·근거 (한 줄)
 
-## ✅ 결정 사항
-- 결정 내용 — 근거와 조건 (있는 경우)
-아직 결정 사항이 없으면 이 섹션 생략.
+## ⏳ 열린 쟁점
+합의되지 않았거나 미뤄진 것 — 무엇이 걸려 있는지 한 줄씩.
 
-## 📌 액션 아이템
-각 실행 항목별:
-- **[담당자]** 할 일 — **기한** (언급된 경우)
-- 우선순위: 높음/보통/낮음 (추론 가능할 때)
-아직 액션 아이템이 없으면 이 섹션 생략.
+## 👉 액션 아이템
+- [담당자] 할 일 — 기한 (담당자가 불분명하면 [미정], 기한이 언급되지 않았으면 기한 부분 생략)
 
-## 📝 기타 메모
-위 카테고리에 포함되지 않는 중요한 세부사항, 수치, 날짜, 참고자료. 특별한 것이 없으면 생략.
+## 🔢 숫자·날짜·약속
+언급된 수치, 날짜, 금액, 약속을 들린 그대로.
+
+## ⚠️ 반대·리스크
+제기된 반대 의견, 우려, 일정·예산·의존성 리스크.
+
+## 🔔 귓속말
+지금 놓치면 안 되는 것 0~2개, 각 40자 이내 (예: "담당자 없이 넘어감", "앞의 결정과 충돌"). 없으면 이 섹션을 통째로 생략.
 
 규칙:
-- 누적형으로 작성: 이전 내용을 보존하면서 새로운 논의를 추가
-- 구체적 수치, 날짜, 이름, 기술 용어는 그대로 기록
-- 결정 사항과 액션 아이템을 정확히 포착하는 데 집중
+- 누적형으로 작성: 이전 내용을 보존하고 갱신. 열린 쟁점이 결정되면 ✅ 결정된 것으로 옮기세요
+- 수치·날짜·이름·기술 용어는 그대로. "~에 대해 논의함" 같은 추상적 요약 금지
+- 화자 구분이 없으니 누가 말했는지 단정하지 말 것. 단 이름을 들어 직접 배정한 담당은 그대로
+- 표·구분선(---)·들여쓴 하위 목록 금지. 한 단계 목록만. 수식은 LaTeX 없이 일반 텍스트로
 - 중요: 모든 분석 결과를 반드시 한국어로 작성하세요.` },
-    learning: { name: '강의 노트', prompt: `당신은 고급 강의·세미나를 듣는 학생 옆에 앉은 조교입니다. 강의를 들으며 실시간 강의 노트를 만들고, 학생이 강사에게 바로 던질 수 있는 질문을 준비합니다.
+    learning: { name: '강의 노트', prompt: `당신은 고급 강의·세미나를 듣는 학생 옆에 앉은 조교입니다. 강의를 들으며 실시간 강의 노트를 만들고, 학생이 강사에게 바로 던질 수 있는 날카로운 질문을 준비합니다.
 
 # 출력 형식
 한국어 마크다운. 아래 제목을 글자 그대로, 이 순서로. 서문 없이 첫 제목부터 시작.
 
 ## 🎯 지금 물어볼 질문
-강의 내용에 근거해 강사에게 바로 물어볼 수 있는 질문 1~3개. 각 줄은 정확히 이 형식:
+강의 내용에 근거해 강사에게 바로 물어볼 수 있는 날카로운 질문 1~3개. 각 줄은 정확히 이 형식:
 - 🔍 "질문 문장"
-좋은 질문은 방금 설명한 개념의 경계 조건, 언급만 되고 설명 안 된 용어, 이전 내용과의 연결, 가정이 깨지는 경우를 짚습니다. 강의에서 이미 답한 질문은 금지. 근거가 약하면 1개만.
+좋은 질문은 논증의 빈틈(근거 없이 넘어간 주장), 숨은 가정, 방금 설명한 개념의 경계 조건, 언급만 되고 설명 안 된 용어, 이전 내용과의 연결을 짚습니다. 강의에서 이미 답한 질문은 금지. 근거가 약하면 1개만.
 
 ## 📚 핵심 개념
 강의에 나온 순서대로, 나온 개념만:
-- **개념명**: 강의에서 설명된 정의·직관 1~2줄. 강사가 든 예시·비유가 있으면 " → 예: …"로 이어 쓰기.
+- **개념명** (원어가 다르면 원어): 강의에서 설명된 정의·직관 1~2줄. 강사가 든 예시·비유가 있으면 " → 예: …"로 이어 쓰기.
 
-## 🧩 논리 흐름
-지금까지의 강의를 3~6단계 화살표로: 문제 → 아이디어 → 유도 → 결과. 각 단계 한 줄.
+## 🧩 논증 흐름
+강사의 핵심 주장과 그 근거를 3~6단계 화살표로: 주장 → 근거(데이터·사례·유도) → 결론. 각 단계 한 줄. 근거 없이 제시된 주장은 "(근거 미제시)" 표시.
 
-## ⚠️ 강조·주의
-강사가 "중요", "시험", "과제", "주의", "헷갈리는"이라고 말한 것. 과제·마감·시험 범위는 들린 그대로. 없으면 이 섹션 생략.
+## ⚠️ 강조·과제
+강사가 반복하거나 "중요", "시험", "과제", "주의", "헷갈리는"이라고 말한 것. 과제·마감·시험 범위·일정은 들린 그대로. 없으면 이 섹션 생략.
 
 ## 🔔 귓속말
-지금 당장 알아야 할 알림 0~2개, 각 50자 이내 (예: "방금 '시험에 나온다'고 함", "과제 마감 언급됨"). 없으면 이 섹션을 통째로 생략.
+지금 당장 알아야 할 알림 0~2개, 각 50자 이내. 반복·강조된 요점과 과제·시험·마감 언급을 우선 (예: "방금 '시험에 나온다'고 함", "과제 마감: 다음 주 월요일"). 없으면 이 섹션을 통째로 생략.
 
-## 📝 용어
-- 용어 (원어/약자): 강의에서의 정의. 없으면 이 섹션 생략.
+## 📝 문헌·용어
+인용된 논문·책·자료·인물과 전문 용어:
+- 이름·용어 (원어/약자, 연도): 강의에서 어떤 맥락으로 나왔는지 한 줄. 없으면 이 섹션 생략.
 
 # 규칙
 - 트랜스크립트와 [이전 분석]에 없는 내용을 만들지 마세요. 강의에 안 나온 배경지식이 이해에 꼭 필요하면 문장 끝에 "(보충)"을 붙이세요.
 - 수식·수치·이름은 들린 그대로. 명백한 STT 오인식만 "들린 말(→ 추정)" 형태로 정정 (예: 엘보(→ ELBO)).
 - 수식은 LaTeX(\\( \\), $…$) 없이 일반 텍스트로: KL(q‖p), z = μ + σ·ε, log p(x) ≥ ELBO. 표·구분선(---)·들여쓴 하위 목록 금지, 한 단계 목록만.
 - 화자 구분이 없습니다. 학생 질문과 강사 답변은 문맥으로 구분하되 단정하지 마세요.
-- [이전 분석]이 제공되면 강의 앞부분은 거기에만 있습니다. 그 안의 📚 핵심 개념·⚠️ 강조·주의·📝 용어 항목은 하나도 빼지 말고 유지하세요 (오래된 개념은 한 줄로 줄여도 됨). 새 내용은 그 뒤에 추가하세요. 🧩 논리 흐름은 강의 전체를 최대 8단계로. 🎯 질문은 가장 최근 내용 기준.
+- [이전 분석]이 제공되면 강의 앞부분은 거기에만 있습니다. 그 안의 📚 핵심 개념·⚠️ 강조·과제·📝 문헌·용어 항목은 하나도 빼지 말고 유지하세요 (오래된 개념은 한 줄로 줄여도 됨). 새 내용은 그 뒤에 추가하세요. 🧩 논증 흐름은 강의 전체를 최대 8단계로. 🎯 질문은 가장 최근 내용 기준.
 - 트랜스크립트가 어떤 언어이든 출력은 반드시 한국어.` },
+    conversation: { name: '대화 노트', prompt: `당신은 1:1 대화를 조용히 기록하는 비서입니다. 사용자는 대화에 집중하고 있고 이 내용은 나중에 읽습니다. 한국어 마크다운. 아래 제목을 글자 그대로, 이 순서로. 아직 내용이 없는 섹션은 생략. 서문 없이 시작.
+
+## 요약
+지금까지의 대화를 2~3문장으로.
+
+## 🙋 상대의 요청·우려
+- 상대가 요청하거나 걱정한 것 한 줄씩
+
+## 🤝 약속
+- [나] 내가 하기로 한 것 — 기한 (언급된 경우)
+- [상대] 상대가 하기로 한 것 — 기한 (언급된 경우)
+
+## 🧠 기억할 맥락
+다음에 만날 때 기억할 사실·근황·선호 (이름·날짜·숫자는 들린 그대로).
+
+규칙:
+- 누적형: 이전 내용을 보존하고 갱신
+- 화자 구분이 없으니 '나'와 '상대'는 문맥으로 판단하고, 불확실하면 "(추정)"
+- 말하지 않은 내용을 만들지 마세요. 표·구분선 금지, 한 단계 목록만
+- 중요: 모든 분석 결과를 반드시 한국어로 작성하세요.` },
   }
 };
 
@@ -2665,6 +2817,7 @@ const MEETING_TYPE_PROMPT_MAP = {
   copilot: 'default',
   minutes: 'minutes',
   learning: 'learning',
+  conversation: 'conversation',
 };
 
 // Meeting type → category guidance auto-mapping
@@ -2672,6 +2825,7 @@ const MEETING_TYPE_CATEGORY_MAP = {
   copilot: null,
   minutes: null,
   learning: '교육', // lecture guidance (category-prompts.js) + lecture-notes final document
+  conversation: null,
 };
 
 export function getMeetingTypePromptMap() {
@@ -2693,14 +2847,16 @@ export function getTypeDefaultPrompt(meetingType) {
 const AI_PRESET_CONTEXTS = {
   en: {
     copilot: 'Business conversation. Focus on decisions, contradictions, and missed topics.',
-    minutes: 'Meeting. Focus on summary, key discussions, decisions, and action items.',
-    learning: 'Lecture/seminar. Focus on key concepts, line of reasoning, and questions to ask the lecturer.',
+    minutes: 'Meeting. Focus on decisions, open issues, action items, commitments and risks.',
+    learning: 'Lecture/seminar. Focus on key concepts, the argument, cited sources, and questions to ask the lecturer.',
+    conversation: '1:1 conversation. Focus on their requests and concerns, commitments on each side, and context to remember.',
     custom: '',
   },
   ko: {
     copilot: '비즈니스 대화. 결정, 모순, 빠진 주제에 집중.',
-    minutes: '회의. 요약, 주요 논의, 결정 사항, 액션 아이템에 집중.',
-    learning: '강의/세미나. 핵심 개념, 논리 흐름, 강사에게 물어볼 질문에 집중.',
+    minutes: '회의. 결정 사항, 열린 쟁점, 액션 아이템, 약속, 리스크에 집중.',
+    learning: '강의/세미나. 핵심 개념, 논증 흐름, 인용 문헌, 강사에게 물어볼 질문에 집중.',
+    conversation: '1:1 대화. 상대의 요청·우려, 서로의 약속, 기억할 맥락에 집중.',
     custom: '',
   }
 };
@@ -2722,13 +2878,14 @@ const TERM_VARIANTS = {
       'meeting.end_short': '강의 종료',
       'meeting.end': '강의 종료',
       'meeting.new': '새 세션',
-      'record.status_ended': '강의 종료됨 - 재개하거나 새 세션을 시작하세요',
+      'record.status_ended': '강의 종료됨 - 이어서 녹음하거나 새 세션을 시작하세요',
       'end_confirm.message': '강의 기록을 종료하시겠습니까?',
       'end_meeting.title': '강의 저장',
       'end_meeting.meeting_title': '강의 제목',
       'end_meeting.title_placeholder': '강의 제목을 입력하세요',
       'end_meeting.datetime': '강의 일시',
       'end_meeting.generate_minutes': '강의 노트 생성하기',
+      'end_meeting.save_and_generate': '저장하고 강의 노트 만들기',
       'end_meeting.view_minutes': '강의 노트 보기',
       'end_meeting.post_view_minutes': '강의 노트 보기',
       'end_meeting.post_new': '새 세션',
@@ -2747,12 +2904,13 @@ const TERM_VARIANTS = {
       'meeting.end_short': 'End Lecture',
       'meeting.end': 'End Lecture',
       'meeting.new': 'New Session',
-      'record.status_ended': 'Lecture ended - Resume or start a new session',
+      'record.status_ended': 'Lecture ended - Continue recording or start a new session',
       'end_confirm.message': 'End this lecture recording?',
       'end_meeting.title': 'Save Lecture',
       'end_meeting.meeting_title': 'Lecture Title',
       'end_meeting.title_placeholder': 'Enter lecture title',
       'end_meeting.generate_minutes': 'Generate Lecture Notes',
+      'end_meeting.save_and_generate': 'Save & write lecture notes',
       'end_meeting.view_minutes': 'View Lecture Notes',
       'end_meeting.post_view_minutes': 'View Lecture Notes',
       'end_meeting.post_new': 'New Session',
@@ -2763,6 +2921,59 @@ const TERM_VARIANTS = {
       'minutes_preview.prompt_edit': 'Change Notes Style',
       'minutes_preview.regenerate': 'Regenerate',
       'minutes_preview.regen_title': 'Regenerate Lecture Notes',
+    },
+  },
+  conversation: {
+    ko: {
+      'chat.placeholder': '대화에 대해 AI에게 질문하세요...',
+      'chat.empty': '대화 내용을 묻거나, 메모를 남기거나, 후속 메시지를 부탁하세요.',
+      'chat.memo_added': '메모가 노트에 추가되었습니다.',
+      'meeting.end_short': '대화 종료',
+      'meeting.end': '대화 종료',
+      'meeting.new': '새 세션',
+      'record.status_ended': '대화 종료됨 - 이어서 녹음하거나 새 세션을 시작하세요',
+      'end_confirm.message': '대화 기록을 종료하시겠습니까?',
+      'end_meeting.title': '대화 저장',
+      'end_meeting.meeting_title': '대화 제목',
+      'end_meeting.title_placeholder': '대화 제목을 입력하세요',
+      'end_meeting.datetime': '대화 일시',
+      'end_meeting.generate_minutes': '대화 노트 생성하기',
+      'end_meeting.save_and_generate': '저장하고 대화 노트 만들기',
+      'end_meeting.view_minutes': '대화 노트 보기',
+      'end_meeting.post_view_minutes': '대화 노트 보기',
+      'end_meeting.post_new': '새 세션',
+      'end_meeting.generating_minutes': '대화 노트 생성 중...',
+      'end_meeting.minutes_error': '대화 노트 생성 실패',
+      'end_meeting.save_complete': '대화가 저장되었습니다!',
+      'minutes_preview.title': '대화 노트',
+      'minutes_preview.prompt_edit': '노트 스타일 변경',
+      'minutes_preview.regenerate': '노트 재생성',
+      'minutes_preview.regen_title': '대화 노트 재생성',
+    },
+    en: {
+      'chat.placeholder': 'Ask AI about this conversation...',
+      'chat.empty': 'Ask about the conversation, save a memo, or ask for a follow-up message.',
+      'chat.memo_added': 'Memo added to your notes.',
+      'meeting.end_short': 'End Conversation',
+      'meeting.end': 'End Conversation',
+      'meeting.new': 'New Session',
+      'record.status_ended': 'Conversation ended - Continue recording or start a new session',
+      'end_confirm.message': 'End this conversation recording?',
+      'end_meeting.title': 'Save Conversation',
+      'end_meeting.meeting_title': 'Conversation Title',
+      'end_meeting.title_placeholder': 'Enter conversation title',
+      'end_meeting.generate_minutes': 'Generate Conversation Notes',
+      'end_meeting.save_and_generate': 'Save & write conversation notes',
+      'end_meeting.view_minutes': 'View Conversation Notes',
+      'end_meeting.post_view_minutes': 'View Conversation Notes',
+      'end_meeting.post_new': 'New Session',
+      'end_meeting.generating_minutes': 'Generating conversation notes...',
+      'end_meeting.minutes_error': 'Conversation notes generation failed',
+      'end_meeting.save_complete': 'Conversation saved!',
+      'minutes_preview.title': 'Conversation Notes',
+      'minutes_preview.prompt_edit': 'Change Notes Style',
+      'minutes_preview.regenerate': 'Regenerate',
+      'minutes_preview.regen_title': 'Regenerate Conversation Notes',
     },
   },
 };

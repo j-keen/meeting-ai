@@ -8,7 +8,7 @@ import { t } from './i18n.js';
 
 const $ = (sel) => document.querySelector(sel);
 
-/** @type {{ onResume?: () => void, onNew?: () => void, onDocGen?: () => void, onEditInfo?: () => void }} */
+/** @type {{ onResume?: () => void, onNew?: () => void, onEditInfo?: () => void }} */
 let actions = {};
 /** @type {string | null} */
 let statusOverride = null;
@@ -104,6 +104,7 @@ export function syncSessionUI() {
     }
   }
   document.body.classList.toggle('loaded-mode', isLoaded);
+  document.body.classList.toggle('is-ended', phase === 'ended' && !isLoaded);
   document.body.classList.toggle('imported-mode', state.source === 'imported' && phase !== 'idle');
 
   // End button + dynamic buttons
@@ -116,15 +117,13 @@ export function syncSessionUI() {
       btnEdit.onclick = () => actions.onEditInfo?.();
       endBtn.after(btnResume, btnEdit);
     } else {
-      const btnResume = makeBtn('btnResumeMeeting', 'btn btn-sm', t('meeting.resume'));
-      btnResume.style.color = 'var(--accent)';
-      btnResume.style.borderColor = 'var(--accent)';
+      // Two clear actions only: 이어서 녹음 (primary) and 새 세션 (start screen). The record
+      // button is hidden in this phase (body.is-ended); AI 문서 lives in the end preview / viewer.
+      const btnResume = makeBtn('btnResumeMeeting', 'btn btn-sm btn-primary', t('meeting.resume'));
       btnResume.onclick = () => actions.onResume?.();
-      const btnDocGen = makeBtn('btnPostDocGen', 'btn btn-sm', '<svg class="icon-16" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg> ' + t('dg.button_label'));
-      btnDocGen.onclick = () => actions.onDocGen?.();
       const btnNew = makeBtn('btnNewMeeting', 'btn btn-sm', t('meeting.new'));
       btnNew.onclick = () => actions.onNew?.();
-      endBtn.after(btnResume, btnDocGen, btnNew);
+      endBtn.after(btnResume, btnNew);
     }
   }
 

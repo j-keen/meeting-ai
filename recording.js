@@ -20,9 +20,11 @@ import {
   updateTranscriptLineUI,
   showAiWaiting, showChatWaiting,
 } from './ui.js';
-import { t, getDateLocale, refreshTermVariants } from './i18n.js';
+import { t, getDateLocale, refreshTermVariants, getAiLanguage } from './i18n.js';
 import { confirmDialog } from './ui/dialogs.js';
 import { showLauncherModal } from './launcher.js';
+import { isOneOnOneSession } from './session-type.js';
+import { withMaterials } from './session-materials.js';
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -35,6 +37,7 @@ let isAnalyzing = false;
 // A rerun requested while an analysis is streaming (chat "다시 분석해줘", 즉시 분석, context
 // change) runs once right after it instead of being dropped.
 let pendingAnalysis = false;
+let pendingFresh = false; // the queued rerun must start from scratch (session type switch)
 let isCorrecting = false;
 let charsSinceLastAnalysis = 0;
 let linesSinceLastAnalysis = 0;
@@ -92,7 +95,6 @@ initSessionUI({
     }
   },
   onNew: () => resetMeeting(),
-  onDocGen: () => emit('docGenerator:open'),
   onEditInfo: () => {
     const m = getMeeting(state.loadedMeetingId);
     if (m) showEndMeetingModal(m);
@@ -119,6 +121,7 @@ function buildDraftData() {
     starRating: state.starRating,
     categories: state.categories,
     participants: state.participants,
+    attachedMaterials: state.attachedMaterials || [],
     settings: { meetingPreset: state.settings.meetingPreset, meetingContext: state.settings.meetingContext },
     pausedDuration: getTotalPausedMs(),
     savedAt: Date.now(),
@@ -259,6 +262,12 @@ export function getElapsedTimeStr() {
 
 function afterRecordingStarted() {
   showAiWaiting(state.settings.analysisCharThreshold || 1000);
+  // 1:1: nothing will appear here until the end, so no "please wait" either.
+  const oneOnOne = liveAnalysisOff();
+  const hint = document.querySelector('#aiWaitingHint');
+  if (hint && oneOnOne) hint.textContent = t('pocket.ai_waiting_hint');
+  const wait = document.querySelector('#aiWaiting .waiting-hint');
+  if (wait) wait.style.display = oneOnOne ? 'none' : '';
   showChatWaiting();
   // No "recording started" toast: the bottom bar's recording state says it.
 }
@@ -321,12 +330,23 @@ function startAutoAnalysis(timers) {
   charsSinceLastCorrection = 0;
   // 10-minute fallback timer: run analysis if at least 3 lines accumulated
   timers.every('autoAnalysis', 10 * 60 * 1000, () => {
+    if (liveAnalysisOff()) return;
     if (state.phase === 'recording' && linesSinceLastAnalysis >= 3) runAnalysis();
   });
 }
 
+/**
+ * 1:1 대화 records only: no live analysis, whispers or live correction (nobody is watching;
+ * the end-of-session pass corrects unchecked lines and the 대화 노트 is written then).
+ * Explicit requests (analysis button, chat "다시 분석해줘", a type switch) still run.
+ */
+function liveAnalysisOff() {
+  return isOneOnOneSession();
+}
+
 function checkCharThreshold(newLineText) {
   if (!state.settings.autoAnalysis) return;
+  if (liveAnalysisOff()) return;
   charsSinceLastAnalysis += newLineText.length;
   linesSinceLastAnalysis++;
   charsSinceLastCorrection += newLineText.length;
@@ -417,8 +437,12 @@ export function isAnalysisRunning() {
   return isAnalyzing;
 }
 
-export async function runAnalysis() {
-  if (isAnalyzing) { pendingAnalysis = true; return; }
+/**
+ * @param {{ fresh?: boolean }} [opts] fresh: ignore the previous analysis and read the whole
+ *   transcript again (the session type changed, so the old notes have the wrong shape).
+ */
+export async function runAnalysis({ fresh = false } = {}) {
+  if (isAnalyzing) { pendingAnalysis = true; if (fresh) pendingFresh = true; return; }
   if (!isAiAvailable()) {
     showToast(t('toast.ai_unavailable'), 'warning');
     return;
@@ -439,7 +463,7 @@ export async function runAnalysis() {
   }
 
   try {
-    const lastAnalysis = [...state.analysisHistory].reverse().find(a => !a.isFinalMinutes) || null;
+    const lastAnalysis = fresh ? null : ([...state.analysisHistory].reverse().find(a => !a.isFinalMinutes) || null);
 
     const previousSummary = lastAnalysis
       ? (lastAnalysis.markdown
@@ -459,6 +483,8 @@ export async function runAnalysis() {
         ? combinedContext + '\n\n[User Analysis Context]\n' + state.analysisContext
         : state.analysisContext;
     }
+    // Pasted materials (자료 붙이기): syllabus / agenda / slides as background
+    combinedContext = withMaterials(combinedContext, 'analysis', getAiLanguage() === 'ko' ? 'ko' : 'en');
 
     // Include user corrections from previous analysis (one-shot)
     const corrections = state.analysisCorrections.length > 0
@@ -494,8 +520,9 @@ export async function runAnalysis() {
       model: modelFor('analysis'), // live analysis: light tier (runs every ~1000 chars)
       userCorrections: corrections,
       blockMemos,
+      // No session date here: live notes kept listing it under 숫자·날짜·약속 as if it were
+      // said in the room. The final document still gets it (generateFinalMeetingMinutes).
       metadata: {
-        datetime: state.meetingStartTime,
         location: state.meetingLocation || '',
         participants: state.participants || [],
         description: state.meetingDescription || '',
@@ -533,7 +560,7 @@ export async function runAnalysis() {
     renderAnalysis(result);
 
     // Show whisper toasts
-    if (result.whispers && result.whispers.length > 0) {
+    if (result.whispers && result.whispers.length > 0 && !liveAnalysisOff()) {
       if (!state.whisperHistory) state.whisperHistory = [];
       result.whispers.forEach((w, i) => {
         state.whisperHistory.push({ text: w, timestamp: Date.now(), analysisIndex: state.analysisHistory.length - 1 });
@@ -560,8 +587,10 @@ export async function runAnalysis() {
     state.analysisInFlight = false;
     onAnalysisComplete();
     if (pendingAnalysis) {
+      const again = pendingFresh;
       pendingAnalysis = false;
-      setTimeout(() => runAnalysis(), 0);
+      pendingFresh = false;
+      setTimeout(() => runAnalysis({ fresh: again }), 0);
     }
   }
 }
@@ -578,6 +607,7 @@ export function autoSave() {
     location: state.meetingLocation || '',
     meetingContext: state.settings.meetingContext || '',
     analysisContext: state.analysisContext || '',
+    attachedMaterials: state.attachedMaterials || [],
     transcript: state.transcript,
     memos: state.memos,
     analysisHistory: state.analysisHistory,
@@ -617,6 +647,17 @@ export function endMeeting() {
   showEndConfirmDialog(() => {
     proceedEndMeeting();
   });
+}
+
+/** End without the confirm dialog (pocket mode: the long-press was the confirmation). */
+export function endMeetingNow() {
+  const hasContent = state.transcript.length > 0 || state.memos.length > 0 || state.chatHistory.length > 0;
+  if (!hasContent) {
+    showToast(t('toast.empty_meeting'), 'warning');
+    return false;
+  }
+  proceedEndMeeting();
+  return true;
 }
 
 async function proceedEndMeeting() {
@@ -665,6 +706,18 @@ function showEndConfirmDialog(onConfirm) {
 
 
 // editMeeting: meeting object from storage (for viewer edit mode)
+function setEndMeetingDetailsOpen(open) {
+  $('#endMeetingModal')?.classList.toggle('show-details', !!open);
+  $('#btnEndMeetingMore')?.setAttribute('aria-expanded', String(!!open));
+}
+
+/** The save sheet's "audio auto-download" setting, applied after a save. */
+export async function autoDownloadAudioIfEnabled() {
+  if (state.settings.audioAutoDownload && (state._audioRecordingActive || state._audioRecorded)) {
+    await downloadAudioFile(state.meetingId, state.meetingTitle || 'recording');
+  }
+}
+
 export function showEndMeetingModal(editMeeting) {
   const isEditMode = !!editMeeting;
   state._editMode = isEditMode;
@@ -693,6 +746,10 @@ export function showEndMeetingModal(editMeeting) {
 
   const modal = $('#endMeetingModal');
   modal.hidden = false;
+  // Metadata (일시·장소·참석자·태그·별점) is folded away for a new session; editing shows it all.
+  setEndMeetingDetailsOpen(isEditMode);
+  const moreBtn = $('#btnEndMeetingMore');
+  if (moreBtn) moreBtn.onclick = () => setEndMeetingDetailsOpen(true);
 
   // Update modal title for edit mode
   const modalTitle = modal.querySelector('.modal-header h3');
@@ -949,7 +1006,19 @@ function resetFooterToDefault(isEditMode = false) {
     actions.append(discardBtn);
   }
 
-  actions.append(cancelBtn, genBtn, docGenBtn, saveBtn);
+  if (isEditMode) {
+    actions.append(cancelBtn, genBtn, docGenBtn, saveBtn);
+  } else {
+    // One action: 저장 also writes the final document (강의 노트 / 회의록 / 대화 노트) when there
+    // is something to write it from and it does not exist yet. The other AI documents live in
+    // the viewer's "AI 문서".
+    const hasFinalDoc = !!state.currentAnalysis?.isFinalMinutes;
+    if (isAiAvailable() && transcript.length > 0 && !hasFinalDoc) {
+      saveBtn.textContent = t('end_meeting.save_and_generate');
+      saveBtn.onclick = () => emit('minutes:saveAndGenerate');
+    }
+    actions.append(cancelBtn, saveBtn);
+  }
 
   // Re-enable form inputs
   const body = $('#endMeetingModal .modal-body');
@@ -1101,6 +1170,8 @@ function fetchAndCacheTitles(chipsEl, titleInput, suggestionsEl, force = false) 
       titles: [...new Set([result.title, ...(result.alternatives || [])].filter(Boolean))],
       tags: result.tags || [],
     };
+    // Still the provisional "9월 27일 강의" title → take the AI's title (the chips can change it)
+    if (state.provisionalTitle && titleInput.value.trim() === state.provisionalTitle) titleInput.value = result.title;
     renderTitleChips(state.aiTitleCached.titles, chipsEl, titleInput);
 
   }).catch(() => {
@@ -1480,7 +1551,7 @@ export async function generateFinalMeetingMinutes(template, promptConfig = {}) {
   const result = await generateFinalMinutes({
     transcript: state.transcript,
     analysisHistory: state.analysisHistory,
-    meetingContext: state.settings.meetingContext,
+    meetingContext: withMaterials(state.settings.meetingContext, 'minutes', getAiLanguage() === 'ko' ? 'ko' : 'en'),
     meetingPreset: state.settings.meetingPreset,
     elapsedTime: getElapsedTimeStr(),
     memos: state.memos,
@@ -1490,6 +1561,7 @@ export async function generateFinalMeetingMinutes(template, promptConfig = {}) {
     referenceDoc: promptConfig.referenceDoc || '',
     basePromptOverride: promptConfig.basePromptOverride || '',
     userInstruction: promptConfig.userInstruction || '',
+    docKind: promptConfig.docKind || '',
     metadata,
     onStream: (textSoFar) => {
       const target = previewContent || aiContainer;

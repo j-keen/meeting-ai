@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Meeting AI Assistant</title>
+  <link rel="icon" href="data:,">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Pretendard:wght@300;400;500;600;700&display=swap" rel="stylesheet">
@@ -72,6 +73,11 @@
         <span class="meeting-pill-sep">&middot;</span>
         <span class="meeting-status" id="meetingStatus"></span>
       </div>
+      <!-- Session type chip "강의 ▾" (quick-start.js): switch type mid-recording -->
+      <button class="session-type-chip" id="sessionTypeChip" type="button" aria-haspopup="dialog" hidden>
+        <span class="session-type-chip-label"></span>
+        <svg class="icon-14" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+      </button>
       <input type="text" class="meeting-title-input" id="meetingTitleInput" data-i18n-placeholder="meeting.title_placeholder" placeholder="Meeting title..." hidden>
     </div>
     <div class="header-right">
@@ -260,15 +266,18 @@
         </div>
       </div>
       <div class="chat-input-wrap">
+        <!-- 자료 붙이기: attached material chips (session-materials.js) -->
+        <div class="mat-chips" id="materialChips" hidden></div>
         <div class="chat-input-row">
           <textarea id="chatInput" rows="1" data-i18n-placeholder="chat.placeholder" placeholder="Ask AI about this meeting..."></textarea>
           <button class="btn btn-primary" id="btnChatSend" data-i18n="chat.send">Send</button>
         </div>
         <div class="chat-input-actions">
-          <label class="btn btn-xs chat-attach-btn" title="Attach .txt/.md file" data-i18n-title="a11y.attach_file">
-            <svg class="icon-16" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
-            <input type="file" id="chatFileInput" class="a11y-visually-hidden" data-i18n-aria="a11y.attach_file" aria-label="Attach file" accept=".txt,.md,.csv,.json,.js,.ts,.py,.html,.css,.xml,.log,.yaml,.yml,.toml,.ini,.cfg,.env,.sh,.bat">
-          </label>
+          <!-- 자료 붙이기 (session-materials.js): the one attach action — paste text or pick a file in the sheet -->
+          <button type="button" class="btn btn-xs mat-paste-btn" id="btnPasteMaterial" data-i18n-title="materials.button_title" title="Paste a syllabus, agenda or slide text">
+            <svg class="icon-14" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg>
+            <span data-i18n="materials.button">Paste material</span>
+          </button>
         </div>
       </div>
     </section>
@@ -756,6 +765,15 @@
             <span>&#x1F504;</span>
             <span data-i18n="minutes_preview.regenerate">Regenerate</span>
           </button>
+          <!-- Remake as another document type (app.js initDocKindSwitch) -->
+          <label class="minutes-doc-kind">
+            <span class="minutes-doc-kind-label" data-i18n="doc_kind.label">Format</span>
+            <select id="minutesDocKind" data-i18n-aria="doc_kind.label" aria-label="Format">
+              <option value="lecture" data-i18n="doc_kind.lecture">Lecture notes</option>
+              <option value="meeting" data-i18n="doc_kind.meeting">Minutes</option>
+              <option value="conversation" data-i18n="doc_kind.conversation">Conversation notes</option>
+            </select>
+          </label>
           <div style="flex:1"></div>
           <button class="btn btn-sm" id="btnMinutesVersions" hidden>
             <span>&#x1F4C4;</span>
@@ -802,6 +820,7 @@
                 <option value="copilot" data-i18n="settings.preset_copilot">Conversation Coach</option>
                 <option value="minutes" data-i18n="settings.preset_minutes">Meeting Minutes</option>
                 <option value="learning" data-i18n="settings.preset_learning">Lecture Notes</option>
+                <option value="conversation" data-i18n="settings.preset_conversation">Conversation Notes</option>
               </select>
               <select class="history-filter-control" id="historyFilterRating">
                 <option value="" data-i18n="history.filter_all_ratings">All Ratings</option>
@@ -990,6 +1009,7 @@
                 <button class="btn btn-xs" id="btnRegenerateTitles" title="Regenerate"><svg class="icon-16" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg></button>
                 <div class="ai-title-chips" id="aiTitleChips"></div>
               </div>
+              <button type="button" class="end-meeting-more-toggle" id="btnEndMeetingMore" aria-expanded="false"><span data-i18n="end_meeting.more_details">Date · place · people · tags</span> ▾</button>
             </div>
 
             <!-- Date/Time -->
@@ -1378,75 +1398,43 @@
     </div>
   </div>
 
-  <!-- Launcher Modal -->
-  <div class="modal-overlay" id="launcherModal" hidden>
-    <div class="modal launcher-modal">
-      <p class="launcher-actions-title" data-i18n="meeting.quick_start_title">Start a new session</p>
-      <!-- Primary action: start recording immediately, no setup -->
-      <button class="launcher-record-btn" id="btnLauncherRecord" type="button">
-        <span class="launcher-record-dot" aria-hidden="true"></span>
-        <span data-i18n="meeting.launcher_record">Start recording now</span>
-      </button>
-      <p class="launcher-current-style" id="launcherCurrentStyle" hidden></p>
-      <!-- Quick Start: built-in + saved presets. Tap → confirm sheet (#quickPresetModal) → start. -->
-      <div class="launcher-presets-head">
-        <p class="launcher-setup-label" data-i18n="launcher.presets_title">Start with a preset</p>
-        <span class="launcher-presets-hint" data-i18n="launcher.presets_hint">Tap, check, start</span>
-      </div>
-      <div class="qp-grid" id="launcherPresetGrid"></div>
-      <!-- Slower, deeper setup paths -->
-      <p class="launcher-more-label" data-i18n="launcher.more_title">More ways to set up</p>
-      <div class="launcher-more-row">
-        <button class="launcher-more-btn" id="btnLauncherQuickStart" type="button">
-          <svg class="icon-16" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/></svg>
-          <span data-i18n="launcher.ai_custom">Custom setup with AI</span>
+  <!-- Start screen (launcher.js): pick a type chip, one tap records. Tap outside / Esc closes. -->
+  <div class="modal-overlay start-overlay" id="launcherModal" hidden>
+    <div class="modal launcher-modal start-screen" role="dialog" aria-modal="true" aria-labelledby="startRecordLabel">
+      <div class="start-top">
+        <button class="start-top-btn" id="btnStartHistory" type="button">
+          <svg class="icon-16" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>
+          <span data-i18n="start.history">History</span>
         </button>
-        <button class="launcher-more-btn" id="btnLauncherDeepSetup" type="button">
-          <svg class="icon-16" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H4a1 1 0 0 1-1-1v-4a9 9 0 1 1 18 0v4a1 1 0 0 1-1 1h-2a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3"/></svg>
-          <span data-i18n="meeting.deep_setup">Meeting Prep</span>
-        </button>
-        <button class="launcher-more-btn" id="btnLauncherPreset" type="button" hidden>
-          <svg class="icon-16" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/></svg>
-          <span data-i18n="launcher.saved_prep">Saved meeting prep</span>
+        <button class="start-top-btn" id="btnStartSettings" type="button">
+          <svg class="icon-16" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7h-9"/><path d="M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/></svg>
+          <span data-i18n="start.settings">Settings</span>
         </button>
       </div>
-      <button class="launcher-close-btn" id="launcherCloseBtn" data-i18n="launcher.close">Close</button>
+      <div class="start-cols">
+        <div class="start-main">
+          <div class="start-chips" id="startPresetChips" role="radiogroup" data-i18n-aria="start.presets_label" aria-label="Session type"></div>
+          <div class="start-chip-actions" id="startChipActions" hidden></div>
+          <p class="start-desc" id="startPresetDesc"></p>
+          <button class="start-record-btn" id="btnLauncherRecord" type="button" data-i18n-title="start.record_title" title="Start recording">
+            <span class="start-record-circle" aria-hidden="true"><span class="start-record-dot"></span></span>
+            <span class="start-record-label" id="startRecordLabel" data-i18n="start.record">Start recording</span>
+          </button>
+        </div>
+        <div class="start-side">
+          <p class="start-recent-head" data-i18n="start.recent">Recent</p>
+          <ul class="start-recent-list" id="startRecentList"></ul>
+        </div>
+      </div>
     </div>
   </div>
 
-  <!-- Quick preset confirm sheet: prefilled + editable, one tap to start -->
-  <div class="modal-overlay" id="quickPresetModal" hidden>
-    <div class="modal qp-sheet">
-      <div class="qp-sheet-head">
-        <span class="qp-sheet-icon" id="qpIcon" aria-hidden="true"></span>
-        <div class="qp-sheet-titles">
-          <h2 class="qp-sheet-title" id="qpTitle" data-dialog-title></h2>
-          <p class="qp-sheet-desc" id="qpDesc"></p>
-        </div>
-        <button class="btn btn-icon modal-close" id="qpCloseBtn" type="button" data-i18n-aria="qp.close" aria-label="Close">&times;</button>
-      </div>
-      <div class="qp-sheet-body">
-        <label class="qp-field">
-          <span class="qp-label"><span data-i18n="qp.subject">Title / topic</span> <span class="qp-label-sub" data-i18n="qp.subject_optional">(optional)</span></span>
-          <input type="text" class="qp-input" id="qpSubject" maxlength="120" autocomplete="off">
-        </label>
-        <label class="qp-field">
-          <span class="qp-label"><span data-i18n="qp.focus">What the AI should watch for</span> <span class="qp-label-sub" data-i18n="qp.one_per_line">One per line</span></span>
-          <textarea class="qp-textarea" id="qpFocus" rows="3"></textarea>
-        </label>
-        <label class="qp-field">
-          <span class="qp-label"><span data-i18n="qp.questions">Suggested questions</span> <span class="qp-label-sub" data-i18n="qp.one_per_line">One per line</span></span>
-          <textarea class="qp-textarea" id="qpQuestions" rows="3"></textarea>
-        </label>
-        <button class="qp-reset" id="qpReset" type="button" hidden data-i18n="qp.reset">Reset to defaults</button>
-      </div>
-      <div class="qp-sheet-actions">
-        <button class="btn btn-outline qp-ai-btn" id="qpAiCustom" type="button" data-i18n="qp.ai_custom">Customize with AI</button>
-        <button class="btn btn-primary qp-start-btn" id="qpStart" type="button">
-          <span class="launcher-record-dot" aria-hidden="true"></span>
-          <span data-i18n="qp.start">Start now</span>
-        </button>
-      </div>
+  <!-- In-recording type switch (quick-start.js): the header chip "강의 ▾" opens this sheet -->
+  <div class="modal-overlay" id="sessionTypeModal" hidden>
+    <div class="modal type-sheet" role="dialog" aria-modal="true" aria-labelledby="sessionTypeTitle">
+      <h3 class="type-sheet-title" id="sessionTypeTitle" data-dialog-title data-i18n="session_type.title">Change the session type</h3>
+      <div class="start-chips" id="sessionTypeChips" role="radiogroup" data-i18n-aria="start.presets_label" aria-label="Session type"></div>
+      <p class="type-sheet-hint" data-i18n="session_type.hint">The whole recording so far is analyzed again with the new type.</p>
     </div>
   </div>
 
@@ -1612,7 +1600,6 @@
       <!-- Chat View -->
       <div class="pb-view" id="pbChatView">
         <div class="pb-messages" id="pbMessages"></div>
-        <div class="pb-chips" id="pbScenarioChips"></div>
         <div class="pb-input-wrap">
           <textarea class="pb-input" id="pbInput" rows="1" data-i18n-placeholder="pb.input_placeholder" placeholder="Describe your situation..."></textarea>
           <button class="pb-send-btn" id="btnPbSend">&#10148;</button>

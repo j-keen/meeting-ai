@@ -16,7 +16,12 @@ function getStorageUsage() {
 function loadAll() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? JSON.parse(raw) : { meetings: [], settings: {} };
+    const data = raw ? JSON.parse(raw) : null;
+    if (!data || typeof data !== 'object') return { meetings: [], settings: {} };
+    // Legacy / hand-edited blobs may lack either key; every caller expects both.
+    if (!Array.isArray(data.meetings)) data.meetings = [];
+    if (!data.settings || typeof data.settings !== 'object') data.settings = {};
+    return data;
   } catch {
     return { meetings: [], settings: {} };
   }
@@ -504,6 +509,16 @@ export function addCustomType(type) {
   data.customTypes.push(type);
   saveAll(data);
   return type;
+}
+
+/** Merge `patch` into a saved custom type (keeps its id, order and createdAt). */
+export function updateCustomType(id, patch) {
+  const data = loadAll();
+  const ct = (data.customTypes || []).find(t => t.id === id);
+  if (!ct) return null;
+  Object.assign(ct, patch, { id, updatedAt: Date.now() });
+  saveAll(data);
+  return ct;
 }
 
 export function deleteCustomType(id) {
