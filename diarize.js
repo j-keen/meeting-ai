@@ -697,12 +697,32 @@ export function applyDiarization(meeting, result) {
   const transcript = uncovered.length
     ? [...diarizedLines, ...uncovered.map(l => ({ ...l }))].sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0))
     : diarizedLines;
+  const named = keepEarlierNames(meeting, result);
   return {
     ...meeting,
     liveTranscript: original,
     transcript,
-    speakers: (result?.speakers || []).map(sp => ({ id: sp.id, name: sp.name })),
-    diarized: { at: Date.now(), model: DIARIZE_MODEL, ...(result?.meId ? { meId: result.meId } : {}) },
+    speakers: named.speakers,
+    diarized: { at: Date.now(), model: DIARIZE_MODEL, ...(named.meId ? { meId: named.meId } : {}) },
+  };
+}
+
+/**
+ * A re-run hears the same recording, so labels come back as the same ids (S1, S2 are anchored on
+ * the first piece). Keep the names — and who is 나 — the user already had, so a re-run never
+ * silently flips 나/상대 or undoes a rename. New ids get the fresh AI names.
+ */
+function keepEarlierNames(meeting, result) {
+  const fresh = (result?.speakers || []).map(sp => ({ id: sp.id, name: sp.name }));
+  const prev = Array.isArray(meeting?.speakers) ? meeting.speakers : [];
+  const prevMe = meeting?.diarized?.meId;
+  const ids = new Set(fresh.map(s => s.id));
+  const sameSet = prev.length > 0 && prev.length === fresh.length && prev.every(p => ids.has(p.id));
+  if (!sameSet) return { speakers: fresh, meId: result?.meId };
+  const byId = new Map(prev.map(p => [p.id, p.name]));
+  return {
+    speakers: fresh.map(s => ({ id: s.id, name: byId.get(s.id) || s.name })),
+    meId: prevMe && ids.has(prevMe) ? prevMe : result?.meId,
   };
 }
 

@@ -496,6 +496,7 @@ export function loadMeeting(meeting) {
   state.attachedMaterials = meeting.attachedMaterials || [];
   state.loadedMeetingId = meeting.id;
   state.loadedMeetingOriginal = JSON.parse(JSON.stringify(meeting));
+  state._loadedHadAudio = !!meeting.hasAudio; // its recording is still on the device even if resume records nothing new
   state.source = 'loaded';
   state.pausedDuration = 0;
   state.pauseStartTime = null;
@@ -538,6 +539,7 @@ export function reset() {
   state.importType = null;
   state._audioRecordingActive = false;
   state._audioRecorded = false;
+  state._loadedHadAudio = false;
   state.loadedMeetingId = null;
   state.loadedMeetingOriginal = null;
   state.meetingLocation = '';

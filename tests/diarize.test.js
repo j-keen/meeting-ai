@@ -285,6 +285,18 @@ describe('diarize: pure helpers', () => {
     expect(meeting().liveTranscript).toBeUndefined(); // pure
   });
 
+  it('a re-run keeps the names and 나 the user set (never flips 나/상대)', () => {
+    const first = applyDiarization(meeting(), result);
+    const renamed = renameSpeaker(swapMeOther(first), 'S1', '김팀장'); // S1 is now 상대 → renamed 김팀장, S2 is 나
+    // The AI naming of the re-run guesses the other way round…
+    const again = applyDiarization(renamed, { ...result, speakers: [{ id: 'S1', name: '나' }, { id: 'S2', name: '상대' }], meId: 'S1' });
+    expect(again.speakers).toEqual([{ id: 'S1', name: '김팀장' }, { id: 'S2', name: '나' }]);
+    expect(again.diarized.meId).toBe('S2');
+    // A different speaker set (new voice) takes the fresh names.
+    const three = applyDiarization(renamed, { ...result, speakers: [...result.speakers, { id: 'S3', name: '화자 3' }] });
+    expect(three.speakers.map(s => s.name)).toEqual(['나', '상대', '화자 3']);
+  });
+
   it('applyDiarization keeps live lines the recording does not cover (이어서 녹음 without a new run)', () => {
     const cov = [{ start: 1_000_000, end: 1_007_000 }];
     const m = applyDiarization(meeting(), { ...result, coverage: cov });

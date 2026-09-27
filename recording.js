@@ -629,7 +629,7 @@ export function autoSave() {
     documents: state.documents || [],
     interrupted: !state.meetingEnded,
     type: state.importType || 'live',
-    hasAudio: !!(state._audioRecordingActive || state._audioRecorded),
+    hasAudio: !!(state._audioRecordingActive || state._audioRecorded || state._loadedHadAudio),
     ...diarizeFieldsForSave(), // diarize: speakers / liveTranscript / diarized
   };
   const result = saveMeeting(meeting);
@@ -832,7 +832,7 @@ export function showEndMeetingModal(editMeeting) {
       startTime: state.meetingStartTime,
       durationSec: Math.round(session.getElapsedMs() / 1000),
       transcript: state.transcript,
-      hasAudio: !!(state._audioRecordingActive || state._audioRecorded),
+      hasAudio: !!(state._audioRecordingActive || state._audioRecorded || state._loadedHadAudio),
       recordingActive: !!(state._audioRecordingActive || state._audioRecorded),
     },
   });
