@@ -61,6 +61,23 @@ export function progressText(stage, done, total) {
   }
 }
 
+/**
+ * Toast text for a failed run, by DiarizeError.code: whether waiting, reconnecting or nothing
+ * will help. Unknown errors keep the generic text.
+ * @param {any} error
+ * @param {'note'|'unchanged'} tail what happens instead (save flow → live-transcript note)
+ */
+export function failureText(error, tail) {
+  const code = error?.code;
+  let reason = '';
+  if (code === 'rate_limited') reason = t('diarize.fail_rate_limited');
+  else if (code === 'network') reason = t('diarize.fail_network');
+  else if (code === 'server') reason = t('diarize.fail_server');
+  else if ((code === 'no_audio' || code === 'decode') && error?.message && error.message !== code) reason = error.message;
+  if (!reason) return tail === 'note' ? t('diarize.failed_fallback') : t('diarize.failed');
+  return `${reason} ${tail === 'note' ? t('diarize.fail_tail_note') : t('diarize.fail_tail_unchanged')}`;
+}
+
 // ─── Core: diarize one saved meeting ─────────────────────────────────────────
 /**
  * Run the engine on a saved meeting, apply the result and persist it. Never throws: on failure
@@ -148,6 +165,7 @@ export function rerenderTranscriptPanel() {
 
 function applySpeakerUpdate(updated, { persist = true } = {}) {
   state.speakers = updated.speakers || state.speakers;
+  if (updated.diarized) state.diarized = updated.diarized;
   let relabelled = false;
   if (Array.isArray(updated.transcript) && updated.transcript.length === state.transcript.length) {
     updated.transcript.forEach((l, i) => {
@@ -165,7 +183,10 @@ function applySpeakerUpdate(updated, { persist = true } = {}) {
 }
 
 function workspaceMeetingLike() {
-  return { id: state.meetingId, speakers: state.speakers, transcript: state.transcript, liveTranscript: state.liveTranscript };
+  return {
+    id: state.meetingId, speakers: state.speakers, transcript: state.transcript,
+    liveTranscript: state.liveTranscript, diarized: state.diarized, speakersEditedAt: state.speakersEditedAt,
+  };
 }
 
 /** The panel's one-line "화자: 나 ↔ 상대 [바꾸기]" bar. */
@@ -256,7 +277,7 @@ export async function diarizeInSaveFlow(setLabel) {
   setLabel?.(t('diarize.stage_upload'));
   const res = await diarizeMeeting(meeting, { onProgress: setLabel });
   if (!res.ok) {
-    showToast(t('diarize.failed_fallback'), 'warning');
+    showToast(failureText(res.error, 'note'), 'warning');
     return false;
   }
   adoptDiarizedIntoState(res.meeting);
@@ -413,7 +434,7 @@ export async function startViewerDiarize(id) {
   });
   running.delete(id);
   if (!res.ok) {
-    showToast(t('diarize.failed'), 'error');
+    showToast(failureText(res.error, 'unchanged'), 'error');
     if (viewerShows(id)) renderViewerSpeakerSection(getMeeting(id) || meeting);
     return;
   }

@@ -9709,7 +9709,6 @@ html.pocket-active .toast {
 .transcript-speaker[data-slot="1"], .speaker-chip[data-slot="1"] { --spk: #0f8a6c; --spk-bg: rgba(15, 138, 108, 0.12); }
 .transcript-speaker[data-slot="2"], .speaker-chip[data-slot="2"] { --spk: #c0661b; --spk-bg: rgba(192, 102, 27, 0.12); }
 .transcript-speaker[data-slot="3"], .speaker-chip[data-slot="3"] { --spk: #b8407a; --spk-bg: rgba(184, 64, 122, 0.12); }
-}
 [data-theme="dark"] :is(.transcript-speaker, .speaker-chip) { --spk: #a993f0; }
 [data-theme="dark"] [data-slot="1"]:is(.transcript-speaker, .speaker-chip) { --spk: #4fd1ae; }
 [data-theme="dark"] [data-slot="2"]:is(.transcript-speaker, .speaker-chip) { --spk: #f0a35e; }

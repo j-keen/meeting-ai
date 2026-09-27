@@ -139,8 +139,11 @@ function startRename(chip, speaker, onRename) {
     if (save && name && name !== speaker.name) onRename(speaker.id, name);
   };
   input.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { e.preventDefault(); finish(true); }
-    if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+    if (e.key !== 'Enter' && e.key !== 'Escape') return;
+    // Keep the key here: the global Escape handler would close the viewer / sheet underneath.
+    e.preventDefault();
+    e.stopPropagation();
+    finish(e.key === 'Enter');
   });
   input.addEventListener('blur', () => finish(true));
 }

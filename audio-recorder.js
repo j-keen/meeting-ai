@@ -414,3 +414,35 @@ export async function recoverChunks(sessionId) {
     return null;
   }
 }
+
+function recordingExt(mime) {
+  const m = String(mime || '').toLowerCase();
+  if (m.includes('mp4') || m.includes('aac')) return 'm4a';
+  if (m.includes('ogg')) return 'ogg';
+  if (m.includes('wav')) return 'wav';
+  return 'webm';
+}
+
+/**
+ * Save a session's recording to the device. Each run (the audio between pauses) is its own
+ * valid file — joining WebM runs byte-wise gives a file players only half understand — so a
+ * session with pauses downloads as name-1.webm, name-2.webm, …
+ * @returns {Promise<number>} files downloaded (0 = no recording)
+ */
+export async function downloadRecordingFiles(sessionId, baseName = 'recording') {
+  const parts = await getRecordingParts(sessionId);
+  const many = parts.length > 1;
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i];
+    const url = URL.createObjectURL(p.blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${baseName}${many ? `-${i + 1}` : ''}.${recordingExt(p.mimeType || p.blob.type)}`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+    if (many && i < parts.length - 1) await new Promise(r => setTimeout(r, 400));
+  }
+  return parts.length;
+}

@@ -866,17 +866,10 @@ export function showEndMeetingModal(editMeeting) {
 
 async function downloadAudioFile(meetingId, title) {
   try {
-    const { getRecording } = await import('./audio-recorder.js');
-    const blob = await getRecording(meetingId);
-    if (!blob) return false;
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
+    const { downloadRecordingFiles } = await import('./audio-recorder.js');
     const dateStr = new Date().toISOString().slice(0, 10);
-    a.download = `${title || 'recording'}_${dateStr}.webm`;
-    a.click();
-    URL.revokeObjectURL(url);
-    return true;
+    // One file per recording run (pauses split the audio into valid standalone files).
+    return (await downloadRecordingFiles(meetingId, `${title || 'recording'}_${dateStr}`)) > 0;
   } catch {
     return false;
   }

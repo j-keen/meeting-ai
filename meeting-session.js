@@ -338,7 +338,9 @@ export async function resume() {
   sttRecoverAttempts = 0;
 
   const resumedInPlace = !!(stt && stt.isPaused);
-  const ok = resumedInPlace ? (stt.resume(), true) : await startStt({ withStream: !wasLoaded });
+  // A loaded (saved) meeting also records again: the recorder appends a new run to the stored
+  // recording, so speech after 이어서 녹음 can be diarized with the rest.
+  const ok = resumedInPlace ? (stt.resume(), true) : await startStt({ withStream: true });
   // pause() finished the recording run; an engine that kept its mic open (cloud) gives the
   // recorder a fresh clone so the new run continues without a second getUserMedia.
   if (ok && resumedInPlace && !wasLoaded) {

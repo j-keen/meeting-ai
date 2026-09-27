@@ -778,8 +778,8 @@ export function importantMarksBlock(marks, lang = 'ko') {
 
 // ─── Speaker-labelled transcripts (post-session diarization) ────────────────
 const SPEAKER_INSTRUCTION = {
-  ko: '[화자] 트랜스크립트 각 줄의 이름은 녹음을 화자별로 다시 받아쓴 결과입니다. "나"는 이 앱의 사용자 본인입니다. 요청·약속·결정·담당·의견은 누가 말했는지 화자 이름으로 밝혀 쓰세요. 이 지시가 "화자 구분이 없다"는 규칙보다 우선합니다. 이름을 새로 지어내지 마세요.',
-  en: '[Speakers] Each transcript line is prefixed with the speaker from a speaker-separated re-transcription. "나" (Me) is the app user. Attribute requests, commitments, decisions, owners and opinions to the named speaker. This overrides any "no speaker labels" rule. Do not invent names.',
+  ko: '[화자] 트랜스크립트 각 줄의 이름은 녹음을 화자별로 다시 받아쓴 결과입니다. "나"는 이 앱의 사용자 본인입니다. 요청·약속·결정·담당·의견은 누가 말했는지 화자 이름으로 밝혀 쓰세요. 이 지시가 "화자 구분이 없다"는 규칙보다 우선합니다. 이름을 새로 지어내지 마세요. 화자 이름은 본문에만 쓰고 맨 위 제목(# 줄)에는 붙이지 마세요.',
+  en: '[Speakers] Each transcript line is prefixed with the speaker from a speaker-separated re-transcription. "나" (Me) is the app user. Attribute requests, commitments, decisions, owners and opinions to the named speaker. This overrides any "no speaker labels" rule. Do not invent names. Use speaker names in the body only, never in the top title (# line).',
 };
 
 /** id → display name, or null when the transcript carries no usable speaker labels. */
@@ -789,6 +789,20 @@ function speakerNameMap(speakers, transcript) {
   const map = new Map();
   speakers.forEach(s => { if (s && s.id) map.set(s.id, String(s.name || s.id)); });
   return map;
+}
+
+/** "# 대화 노트: 견적 일정, 상대" → "# 대화 노트: 견적 일정" (a speaker name tacked onto the H1). */
+export function stripSpeakerFromTitle(markdown, names) {
+  const list = (names || []).map(n => String(n || '').trim()).filter(Boolean);
+  if (!list.length) return markdown;
+  return String(markdown || '').replace(/^(#[ \t]+.+?)[ \t]*$/m,(line, h) => {
+    for (const n of list) {
+      const esc = n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const m = h.match(new RegExp(`^(.*\\S)\\s*[,·—–-]\\s*${esc}$`));
+      if (m && /[:：]/.test(m[1])) return m[1];
+    }
+    return line;
+  });
 }
 
 function formatSpeakerLine(line, idx, names) {
@@ -914,7 +928,8 @@ export async function generateFinalMinutes({
     rawText = responseText(data);
   }
 
-  const cleanedText = stripPreamble(rawText);
+  let cleanedText = stripPreamble(rawText);
+  if (speakerNames) cleanedText = stripSpeakerFromTitle(cleanedText, [...speakerNames.values()]);
   // Every final document opens with "# 강의 노트: <topic>" / "# 회의록: <topic>" / "# 대화 노트: <topic>" —
   // the topic line is a better history headline than the first section.
   const h1 = cleanedText.match(/^#\s+(.+)$/m)?.[1]?.trim() || '';

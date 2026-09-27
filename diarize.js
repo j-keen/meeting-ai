@@ -494,7 +494,7 @@ async function nameSpeakers(meeting, segments, ids, loudness) {
  * Re-transcribe the meeting's recording with speaker labels.
  * @param {any} meeting saved meeting ({ id, startTime, preset, transcript, … })
  * @param {{ onProgress?: (stage: 'upload'|'transcribe'|'align'|'name', done: number, total: number) => void, language?: string }} [opts]
- * @returns {Promise<{ segments: { speaker: string, start: number, end: number, text: string }[], speakers: { id: string, name: string }[], meId?: string, stats: any }>}
+ * @returns {Promise<{ segments: { speaker: string, start: number, end: number, text: string }[], coverage: { start: number, end: number }[], speakers: { id: string, name: string }[], meId?: string, stats: any }>}
  */
 export async function runDiarization(meeting, { onProgress, language } = {}) {
   const progress = (stage, done, total) => { try { onProgress?.(stage, done, total); } catch { /* UI only */ } };
@@ -607,6 +607,7 @@ export async function runDiarization(meeting, { onProgress, language } = {}) {
   const audioSec = flat.reduce((m, s) => Math.max(m, s.end), 0);
   return {
     segments,
+    coverage: recordedRanges(parts, meeting.startTime || parts[0].startedAt, audioSec),
     speakers: named.speakers,
     ...(named.meId ? { meId: named.meId } : {}),
     stats: {
@@ -625,6 +626,48 @@ export async function runDiarization(meeting, { onProgress, language } = {}) {
 
 // ===== Meeting helpers (pure) =====
 
+/**
+ * Wall-clock stretches (ms) the recording covers, one per run. Lines outside them (e.g. said
+ * after 이어서 녹음 with no new run) are not in the diarized result and must be kept as they are.
+ * Old single-blob records don't know their end: assume they cover what was transcribed.
+ * @param {{ startedAt: number, endedAt: number }[]} parts
+ * @param {number} meetingStart ms
+ * @param {number} audioSec furthest diarized segment end (s, meeting timeline)
+ * @returns {{ start: number, end: number }[]}
+ */
+export function recordedRanges(parts, meetingStart, audioSec = 0) {
+  const out = [];
+  for (const p of parts || []) {
+    const start = Number(p?.startedAt) || Number(meetingStart) || 0;
+    const end = Number(p?.endedAt) > start ? Number(p.endedAt) : 0;
+    if (!end) return []; // unknown → treat everything as covered (legacy behaviour)
+    out.push({ start, end });
+  }
+  if (!out.length && audioSec > 0 && meetingStart) out.push({ start: meetingStart, end: meetingStart + audioSec * 1000 });
+  return out;
+}
+
+/** Is a live line's timestamp inside a recorded stretch? (STT finals land a little after the words.) */
+function isCovered(ts, ranges) {
+  if (!ranges.length) return true;
+  return ranges.some(r => ts >= r.start - 2000 && ts <= r.end + 4000);
+}
+
+/**
+ * The full live transcript of a meeting: the kept original plus live lines added since the last
+ * diarization (they have no speaker and aren't in liveTranscript yet), in time order.
+ */
+export function currentLiveLines(meeting) {
+  const cur = Array.isArray(meeting?.transcript) ? meeting.transcript : [];
+  if (!Array.isArray(meeting?.liveTranscript)) return cur;
+  const prev = meeting.liveTranscript;
+  const ids = new Set(prev.map(l => l?.id).filter(Boolean));
+  const keys = new Set(prev.map(l => `${l?.timestamp}|${l?.text}`));
+  const added = cur.filter(l => l && !l.speaker && !(l.id && ids.has(l.id)) && !keys.has(`${l.timestamp}|${l.text}`));
+  if (!added.length) return prev;
+  return [...prev, ...added].sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0));
+}
+
 let idSeq = 0;
 function newLineId() {
   idSeq = (idSeq + 1) % 1e6;
@@ -633,13 +676,17 @@ function newLineId() {
 
 /**
  * Put the speaker-labelled transcript on the meeting (returns a new object).
- * The live transcript is kept once as meeting.liveTranscript (a re-run keeps the original).
+ * The live transcript is kept as meeting.liveTranscript (a re-run keeps the original plus live
+ * lines added since, e.g. after 이어서 녹음). Live lines outside the recording stay in the transcript.
  */
 export function applyDiarization(meeting, result) {
   const start = Number(meeting?.startTime) || 0;
-  const original = Array.isArray(meeting?.liveTranscript) ? meeting.liveTranscript : (meeting?.transcript || []);
+  const original = currentLiveLines(meeting);
   const marks = original.filter(l => l?.bookmarked).map(l => l.timestamp);
-  const transcript = (result?.segments || []).map(s => {
+  const ranges = Array.isArray(result?.coverage) ? result.coverage : [];
+  // Live lines the recording doesn't cover stay in the transcript, unlabeled.
+  const uncovered = ranges.length ? original.filter(l => l && !isCovered(Number(l.timestamp) || 0, ranges)) : [];
+  const diarizedLines = (result?.segments || []).map(s => {
     const ts = Math.round(start + s.start * 1000);
     const endTs = Math.round(start + s.end * 1000);
     const line = { id: newLineId(), text: s.text, timestamp: ts, speaker: s.speaker };
@@ -647,6 +694,9 @@ export function applyDiarization(meeting, result) {
     if (marks.some(m => m >= ts - 1000 && m <= endTs + 3000)) line.bookmarked = true;
     return line;
   });
+  const transcript = uncovered.length
+    ? [...diarizedLines, ...uncovered.map(l => ({ ...l }))].sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0))
+    : diarizedLines;
   return {
     ...meeting,
     liveTranscript: original,

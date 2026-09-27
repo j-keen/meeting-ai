@@ -17,7 +17,7 @@ import { parseWebm, parseFragmentedMp4, splitEncodedAudio, encodeWav, silenceCut
 import {
   canDiarize, estimateDiarize, runDiarization, applyDiarization, renameSpeaker, swapMeOther,
   assembleSegments, renumberSpeakers, longestRuns, buildNamingPrompt, configureDiarize, speakerName, DIARIZE_MODEL,
-  foldExtraSpeakers, pitchFrames,
+  foldExtraSpeakers, pitchFrames, recordedRanges,
 } from '../diarize.js';
 import { buildUpstreamForm, slimSegments } from '../api/diarize.js';
 
@@ -283,6 +283,28 @@ describe('diarize: pure helpers', () => {
     expect(again.liveTranscript.map(l => l.id)).toEqual(['l1', 'l2']);
     expect(again.transcript.map(l => l.text)).toEqual(['x']);
     expect(meeting().liveTranscript).toBeUndefined(); // pure
+  });
+
+  it('applyDiarization keeps live lines the recording does not cover (이어서 녹음 without a new run)', () => {
+    const cov = [{ start: 1_000_000, end: 1_007_000 }];
+    const m = applyDiarization(meeting(), { ...result, coverage: cov });
+    expect(m.transcript).toHaveLength(2);
+    // Resume adds a live line 196 s in; the recording still ends at +7 s.
+    const resumed = { ...m, transcript: [...m.transcript, { id: 'l3', text: 'later', timestamp: 1_196_000 }] };
+    const again = applyDiarization(resumed, { ...result, coverage: cov });
+    expect(again.transcript.map(l => l.text)).toEqual(['hello', 'hi', 'later']);
+    expect(again.transcript[2].speaker).toBeUndefined();
+    expect(again.liveTranscript.map(l => l.id)).toEqual(['l1', 'l2', 'l3']);
+    // A third run doesn't duplicate the kept line.
+    const third = applyDiarization(again, { ...result, coverage: cov });
+    expect(third.liveTranscript.map(l => l.id)).toEqual(['l1', 'l2', 'l3']);
+    expect(third.transcript.map(l => l.text)).toEqual(['hello', 'hi', 'later']);
+    // Once a new run covers it, the diarized segment replaces it.
+    const cov2 = [...cov, { start: 1_190_000, end: 1_200_000 }];
+    const fourth = applyDiarization(third, { ...result, segments: [...result.segments, { speaker: 'S2', start: 191, end: 195, text: 'later!' }], coverage: cov2 });
+    expect(fourth.transcript.map(l => l.text)).toEqual(['hello', 'hi', 'later!']);
+    expect(recordedRanges([{ startedAt: 5, endedAt: 0 }], 5, 10)).toEqual([]);
+    expect(recordedRanges([{ startedAt: 5, endedAt: 9 }], 1, 10)).toEqual([{ start: 5, end: 9 }]);
   });
 
   it('swapMeOther swaps names and the owner; renameSpeaker renames one label', () => {
