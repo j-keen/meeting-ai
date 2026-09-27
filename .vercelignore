@@ -1,0 +1,2 @@
+# The Android shell is built locally (native/README.md), never deployed with the site.
+native/

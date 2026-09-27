@@ -3,7 +3,8 @@
 // No second microphone is ever opened here. Sources, best first:
 //   1. an AnalyserNode the cloud STT engine hangs on its own capture graph (stt-cloud.js),
 //   2. an AnalyserNode on a stream the session already holds (desktop Web Speech + recorder),
-//   3. speech activity: interim/final STT results pulse the level (engines with no stream,
+//   3. a level pushed from outside the page (the Android app's recording service, ~5 Hz),
+//   4. speech activity: interim/final STT results pulse the level (engines with no stream,
 //      e.g. Android Web Speech or the native bridge).
 
 /** @type {AnalyserNode | null} */
@@ -11,8 +12,26 @@ let analyser = null;
 /** @type {Float32Array | null} */
 let buf = null;
 let activityAt = 0;
+let external = 0;
+let externalAt = 0;
 
 const ACTIVITY_DECAY_MS = 1200;
+const EXTERNAL_FRESH_MS = 1500;
+
+/** A 0..1 level measured elsewhere (native recorder). Stale after 1.5 s. */
+export function setExternalLevel(level, now = Date.now()) {
+  external = Math.max(0, Math.min(1, Number(level) || 0));
+  externalAt = now;
+}
+
+export function clearExternalLevel() {
+  externalAt = 0;
+  external = 0;
+}
+
+function externalFresh(now) {
+  return externalAt > 0 && now - externalAt >= 0 && now - externalAt < EXTERNAL_FRESH_MS;
+}
 
 /** Map an RMS amplitude (0..1) to a 0..1 meter value on a -60..-10 dBFS scale. */
 export function levelFromRms(rms) {
@@ -45,12 +64,13 @@ export function noteSpeechActivity(now = Date.now()) {
 }
 
 /** True when the level comes from real audio samples, not from transcript activity. */
-export function hasLiveLevel() {
-  return !!analyser;
+export function hasLiveLevel(now = Date.now()) {
+  return !!analyser || externalFresh(now);
 }
 
 /** Current level 0..1. */
 export function getMicLevel(now = Date.now()) {
+  if (externalFresh(now)) return external;
   if (analyser && buf) {
     try {
       analyser.getFloatTimeDomainData(/** @type {any} */ (buf));

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Meeting AI</title>
+<style>
+  :root { --bg: #f7f7f8; --fg: #1d1d1f; --muted: #6e6e73; --accent: #2563eb; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #111113; --fg: #f2f2f4; --muted: #a1a1a6; --accent: #60a5fa; } }
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--bg); color: var(--fg); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", "Noto Sans KR", sans-serif;
+         display: flex; align-items: center; justify-content: center; padding: 0 16px; box-sizing: border-box; }
+  main { max-width: 360px; text-align: center; }
+  h1 { font-size: 20px; margin: 0 0 8px; }
+  p { color: var(--muted); margin: 0 0 20px; }
+  button { font: inherit; font-weight: 600; color: #fff; background: var(--accent); border: 0; border-radius: 10px; padding: 12px 22px; }
+</style>
+</head>
+<body>
+<main>
+  <h1 id="t">인터넷에 연결되어 있지 않아요</h1>
+  <p id="d">Meeting AI는 온라인에서 열립니다. 연결되면 다시 시도하세요. 진행 중인 녹음은 알림에서 계속됩니다.</p>
+  <button id="retry" type="button">다시 시도</button>
+</main>
+<script>
+  // Tiny bundled fallback shown by Capacitor (server.errorPath) when the live site can't load.
+  var APP_URL = 'https://meeting-ai-seven.vercel.app/';
+  if (!/^ko\b/i.test(navigator.language || '')) {
+    document.documentElement.lang = 'en';
+    document.getElementById('t').textContent = 'You are offline';
+    document.getElementById('d').textContent = 'Meeting AI opens from the web. Try again once you are connected. A recording in progress keeps running in the notification.';
+    document.getElementById('retry').textContent = 'Try again';
+  }
+  function retry() { location.href = APP_URL; }
+  document.getElementById('retry').addEventListener('click', retry);
+  window.addEventListener('online', retry);
+</script>
+</body>
+</html>

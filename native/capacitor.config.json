@@ -1,0 +1,13 @@
+{
+  "appId": "com.jkeen.meetingai",
+  "appName": "Meeting AI",
+  "webDir": "www",
+  "server": {
+    "url": "https://meeting-ai-seven.vercel.app",
+    "errorPath": "offline.html",
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": false
+  }
+}

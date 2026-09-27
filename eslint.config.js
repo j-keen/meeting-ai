@@ -8,6 +8,7 @@ export default [
       'docs/**',
       'coverage/**',
       '.claude/**',
+      'native/**', // Android shell: its own package (node_modules, Gradle build output)
     ],
   },
   {

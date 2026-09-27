@@ -1,0 +1,15 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <!-- The app's display name: change it here only (launcher, notification, title). -->
+    <string name="app_name" translatable="false">Meeting AI</string>
+    <string name="title_activity_main" translatable="false">@string/app_name</string>
+    <string name="package_name" translatable="false">com.jkeen.meetingai</string>
+    <string name="custom_url_scheme" translatable="false">com.jkeen.meetingai</string>
+
+    <string name="bg_channel_name">Recording</string>
+    <string name="bg_recording">Recording</string>
+    <string name="bg_state_connecting">Connecting live transcription…</string>
+    <string name="bg_state_connected">Live transcription on · tap to open</string>
+    <string name="bg_state_reconnecting">Reconnecting… (audio is still being recorded)</string>
+    <string name="bg_action_stop">Stop</string>
+</resources>

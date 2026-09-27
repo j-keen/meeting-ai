@@ -1,0 +1,17 @@
+{
+  "name": "meeting-ai-android",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Android shell for Meeting AI: loads the live site and adds a background recording + transcription service.",
+  "scripts": {
+    "sync": "cap sync android",
+    "build:apk": "cap sync android && cd android && gradlew assembleRelease"
+  },
+  "dependencies": {
+    "@capacitor/android": "^8.5.2",
+    "@capacitor/core": "^8.5.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.5.2"
+  }
+}

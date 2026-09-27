@@ -1,0 +1,9 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="bg_channel_name">녹음</string>
+    <string name="bg_recording">녹음 중</string>
+    <string name="bg_state_connecting">실시간 전사 연결 중…</string>
+    <string name="bg_state_connected">실시간 전사 중 · 눌러서 열기</string>
+    <string name="bg_state_reconnecting">다시 연결 중… (녹음은 계속됩니다)</string>
+    <string name="bg_action_stop">종료</string>
+</resources>
