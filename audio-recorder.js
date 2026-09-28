@@ -273,6 +273,25 @@ async function deleteChunks(sessionId) {
   });
 }
 
+/**
+ * Add a run recorded outside MediaRecorder (the Android app's background service) to a
+ * session's stored recording. Parts stay in time order; the same run imported twice is kept once.
+ * @param {string} sessionId
+ * @param {{ blob: Blob, mimeType: string, startedAt: number, endedAt: number, size: number }} part
+ */
+export async function importRecordingPart(sessionId, part) {
+  await initAudioDB();
+  const job = finalizeQueue.then(async () => {
+    const existing = await readRecord(sessionId);
+    const parts = recordParts(existing);
+    if (parts.some(p => p.startedAt === part.startedAt && p.size === part.size)) return;
+    const merged = [...parts, part].sort((a, b) => (a.startedAt || 0) - (b.startedAt || 0));
+    await saveRecord(sessionId, merged, existing?.createdAt);
+  });
+  finalizeQueue = job.catch(() => {});
+  return job;
+}
+
 // ===== Retrieval =====
 export async function getRecording(sessionId) {
   try {

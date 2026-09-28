@@ -1,0 +1,13 @@
+node_modules/
+# Signing material never lives in the repo (see README: keystore in dev-tools, passwords in local.properties)
+*.jks
+*.keystore
+*.p12
+keystore.properties
+android/local.properties
+# Build output
+android/build/
+android/app/build/
+android/.gradle/
+*.apk
+*.aab

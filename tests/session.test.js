@@ -63,6 +63,7 @@ vi.mock('../audio-recorder.js', () => ({
   startAudioRecording: vi.fn(),
   stopAudioRecording: vi.fn(async () => {}),
   isAudioRecording: vi.fn(() => false),
+  importRecordingPart: vi.fn(async () => {}),
 }));
 
 vi.mock('../wake-lock.js', () => ({
@@ -326,6 +327,81 @@ describe('callback parity', () => {
     expect(state.transcript[1].text).toBe('second-updated');
     expect(onReplaceLine).toHaveBeenCalledTimes(1);
     expect(onReplaceLine).toHaveBeenCalledWith(state.transcript[1]);
+  });
+});
+
+describe('late finals (Android background service)', () => {
+  it('onFinal keeps the time the utterance started and the service seq', () => {
+    const cbs = buildSttCallbacks({ withStream: false });
+    cbs.onFinal('said earlier', T0 - 60_000, 3);
+    cbs.onFinal('clock skew', T0 + 5_000, 4); // never in the future
+    expect(state.transcript[0]).toMatchObject({ text: 'said earlier', timestamp: T0 - 60_000, nseq: 3 });
+    expect(state.transcript[1].timestamp).toBe(T0);
+    cbs.onFinal('plain');
+    expect(state.transcript[2].timestamp).toBe(T0);
+    expect(state.transcript[2].nseq).toBeUndefined();
+  });
+
+  it('a service line already in the meeting is never added twice (old + new engine flush)', () => {
+    const oldEngine = buildSttCallbacks({ withStream: false });
+    const newEngine = buildSttCallbacks({ withStream: false });
+    newEngine.onFinal('flushed a', T0, 8);
+    newEngine.onFinal('flushed b', T0, 9);
+    oldEngine.onFinal('flushed a', T0, 8); // the torn-down engine's post-stop drain
+    oldEngine.onFinal('flushed b', T0, 9);
+    oldEngine.onFinal('no seq', T0);
+    oldEngine.onFinal('no seq', T0); // engines without seq are untouched
+    expect(state.transcript.map(l => l.text)).toEqual(['flushed a', 'flushed b', 'no seq', 'no seq']);
+  });
+
+  it('the session handed to engines knows the meeting and the highest seq already shown', async () => {
+    await start();
+    state.transcript.push({ id: 'a', text: 'x', timestamp: T0, nseq: 12 }, { id: 'b', text: 'y', timestamp: T0 });
+    const { session } = buildSttCallbacks({ withStream: false });
+    expect(session.id).toBe(state.meetingId);
+    expect(session.seqFloor).toBe(12);
+    expect(session.isCurrent()).toBe(true);
+    session.onRecordingImported();
+    expect(state._audioRecorded).toBe(true);
+  });
+
+  it('an engine stopped from outside the page (notification) pauses the meeting', async () => {
+    await start();
+    buildSttCallbacks({ withStream: false }).onFatalError('android-service', 'user-stopped');
+    await vi.advanceTimersByTimeAsync(10);
+    expect(state.phase).toBe('paused');
+  });
+
+  it('a notification stop waits for the stopped engine to settle before saving', async () => {
+    let saved = null;
+    const autoSave = vi.fn(() => { saved = state.transcript.map(l => l.text); });
+    configureSession({ autoSave });
+    await start();
+    const cbs = buildSttCallbacks({ withStream: false });
+    const settled = new Promise((resolve) => setTimeout(() => { cbs.onFinal('last words', T0, 1); resolve(); }, 2000));
+    cbs.onFatalError('android-service', 'user-stopped', settled);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(state.phase).toBe('paused');
+    expect(autoSave).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(saved).toEqual(['last words']);
+  });
+
+  it('pause waits for the engine to hand over its last lines before saving', async () => {
+    const autoSave = vi.fn(() => { saved = state.transcript.map(l => l.text); });
+    let saved = null;
+    configureSession({ autoSave });
+    fakeStt.supportsPause = true;
+    await start();
+    fakeStt.pause.mockImplementation(() => {
+      fakeStt.isPaused = true;
+      return new Promise((resolve) => setTimeout(() => { fakeStt.cb.onFinal('last words', T0, 1); resolve(); }, 1500));
+    });
+    const done = pause('user');
+    await vi.advanceTimersByTimeAsync(1600);
+    await done;
+    expect(state.phase).toBe('paused');
+    expect(saved).toEqual(['last words']);
   });
 });
 

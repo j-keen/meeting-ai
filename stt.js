@@ -4,9 +4,13 @@
 //   name: string
 //   supportsPause?: boolean          → pause()/resume() keep the engine alive
 //   start(onInterim, onFinal, onError, onReplace, onFatalError, onAudioStart) → { started: boolean } | Promise<{ started }>
-//   pause?(), resume?(), stop()
+//   pause?(), resume?(), stop()      pause/stop may return a promise that settles once the
+//                                    engine's last lines (and recording) have been handed over
+//   onFinal(text, startedAt?, seq?)  startedAt: wall-clock ms the utterance began, when known
 //
 // Engines:
+//   'android-service' the Android app's foreground service (stt-android.js): records and
+//                transcribes with the screen off; chosen whenever the page runs inside the app
 //   'native'     WebView bridge → the phone's own speech recognizer (window.__nativeBridge)
 //   'keyboard'   the phone keyboard's voice typing into a textarea (stt-keyboard.js)
 //   'webspeech'  browser SpeechRecognition (cloud, or on-device when Chrome offers it)
@@ -16,6 +20,8 @@
 import { t } from './i18n.js';
 import { createKeyboardEngine } from './stt-keyboard.js';
 import { createCloudEngine, CLOUD_STT_MODELS } from './stt-cloud.js';
+import { createAndroidServiceEngine, isAndroidServiceAvailable } from './stt-android.js';
+import { confirmDialog } from './ui/dialogs.js';
 import { getUserApiKey, isCloudSttAvailable } from './gemini-api.js';
 
 const DEBUG_KEY = 'meeting-ai-stt-debug';
@@ -41,10 +47,12 @@ export function isMobileUA() {
  * The cloud engine (OpenAI Realtime gpt-4o-mini-transcribe, server token) is THE engine on
  * every platform whenever it is available — the engine picker is hidden and stored prefs are
  * ignored. Only when the server token is missing do the hidden engines act as a fallback
- * (old explicit whisper/keyboard prefs still apply there).
- * @returns {'native'|'keyboard'|'webspeech'|'cloud'|'whisper'}
+ * (old explicit whisper/keyboard prefs still apply there). Inside the Android app the native
+ * service (same cloud model, but it keeps running in the background) always wins.
+ * @returns {'android-service'|'native'|'keyboard'|'webspeech'|'cloud'|'whisper'}
  */
 export function resolveEngine(settings = {}, env = {}) {
+  if (env.hasAndroidService ?? isAndroidServiceAvailable()) return 'android-service';
   const hasNative = env.hasNative ?? !!window.__nativeBridge?.isNative;
   const hasSpeech = env.hasSpeech ?? !!(window.SpeechRecognition || window.webkitSpeechRecognition);
   const hasCloud = env.hasCloud ?? isCloudSttAvailable();
@@ -402,25 +410,33 @@ export function createSTT() {
      * @returns {Promise<boolean>} whether an engine started. On false the error has
      * already been reported through onError.
      */
-    async start({ language, settings, onInterim, onFinal, onError, onReplace, onFatalError, onConnecting, onConnected, onRecordingStream }) {
+    async start({ language, settings, onInterim, onFinal, onError, onReplace, onFatalError, onConnecting, onConnected, onRecordingStream, session }) {
       if (isRunning) return true;
       const cfg = settings || {};
       const which = resolveEngine(cfg);
       sttDebug(`[STT] engine=${which} platform=${isMobileUA() ? 'mobile' : 'desktop'}`);
 
-      const safeFinal = (text) => { if (text && text.trim()) onFinal(text); };
+      const safeFinal = (text, ...meta) => { if (text && text.trim()) onFinal(text, ...meta); };
+      // settled: what the engine's stop() returned (the Android service still hands over its
+      // last lines and recording after this), so the session can wait for it.
       const fatal = (variant, reason) => {
         sttDebug('[STT] fatal engine error — resetting');
-        try { engine?.stop(); } catch { /* already torn down */ }
+        let settled;
+        try { settled = engine?.stop(); } catch { /* already torn down */ }
         isRunning = false;
         isPaused = false;
         engine = null;
-        onFatalError?.(variant || which, reason);
+        onFatalError?.(variant || which, reason, settled);
       };
 
       // Keyboard engine must focus its textarea inside the user gesture: no awaits before start().
       if (which === 'keyboard') {
         engine = loadKeyboardEngine(cfg);
+      } else if (which === 'android-service') {
+        engine = createAndroidServiceEngine({
+          language, model: CLOUD_STT_MODELS[0], getPersonalKey: () => getUserApiKey('openai'),
+          confirm: confirmDialog, session: session || {},
+        });
       } else if (which === 'cloud') {
         // Fixed to gpt-4o-mini-transcribe ($0.003/min; silence is not billed, only VAD speech).
         engine = createCloudEngine({ language, model: CLOUD_STT_MODELS[0], getPersonalKey: () => getUserApiKey('openai') });
@@ -470,10 +486,12 @@ export function createSTT() {
       return true;
     },
 
+    /** @returns {any} what the engine's pause() returned (a promise for the Android service) */
     pause() {
-      if (!engine?.supportsPause || !isRunning || isPaused) return;
-      engine.pause();
+      if (!engine?.supportsPause || !isRunning || isPaused) return undefined;
+      const settled = engine.pause();
       isPaused = true;
+      return settled;
     },
 
     resume() {
@@ -492,11 +510,13 @@ export function createSTT() {
       if (isRunning && !isPaused) engine?.ensureAlive?.();
     },
 
+    /** @returns {any} what the engine's stop() returned (a promise for the Android service) */
     stop() {
-      engine?.stop();
+      const settled = engine?.stop();
       engine = null;
       isRunning = false;
       isPaused = false;
+      return settled;
     },
   };
 }

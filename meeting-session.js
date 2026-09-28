@@ -22,7 +22,7 @@ import {
   resetTranscriptEmpty, resetAiEmpty, resetChatEmpty,
 } from './ui.js';
 import { t } from './i18n.js';
-import { startAudioRecording, stopAudioRecording, isAudioRecording } from './audio-recorder.js';
+import { startAudioRecording, stopAudioRecording, isAudioRecording, importRecordingPart } from './audio-recorder.js';
 import { loadChatHistory } from './chat.js';
 import * as wakeLock from './wake-lock.js';
 import { noteSpeechActivity, attachStreamLevel } from './mic-level.js';
@@ -142,9 +142,24 @@ async function releaseWakeLock() {
  * background-return restart so they can never drift apart again.
  */
 export function buildSttCallbacks({ withStream }) {
+  const meetingId = state.meetingId;
   return {
     language: state.settings.language || 'ko',
     settings: state.settings,
+    // For engines that record and number lines themselves (the Android app's service).
+    session: {
+      id: meetingId,
+      recordAudio: !!state.settings.audioRecording,
+      getElapsedMs,
+      seqFloor: lastNativeSeq(),
+      isCurrent: () => state.meetingId === meetingId,
+      storeRun: (part) => importRecordingPart(meetingId, part),
+      onRecordingImported: () => {
+        if (state.meetingId !== meetingId) return;
+        state._audioRecorded = true; // end-meeting audio download / hasAudio / diarize
+        syncSessionUI();
+      },
+    },
     // Any engine that owns a mic stream hands it (or a clone) here: desktop Web Speech at
     // start, the cloud engine on every start. A new run starts when the recorder isn't
     // already capturing — at session start, or when a restarted engine replaces a mic the
@@ -171,10 +186,18 @@ export function buildSttCallbacks({ withStream }) {
       }
     },
     onInterim: (text) => { noteSpeechActivity(); showInterim(text); },
-    onFinal: (text) => {
+    // startedAt: when the utterance began (engines that deliver late, e.g. after the Android
+    // app was in the background); seq: the Android service's line number (dedupe / catch-up).
+    onFinal: (text, startedAt, seq) => {
       sttRecoverAttempts = 0;
       noteSpeechActivity();
-      const line = { id: generateId(), text, timestamp: Date.now(), bookmarked: false };
+      // Meeting-wide dedupe of service lines: an engine torn down by a fatal can still flush
+      // the same seq numbers its replacement already pulled.
+      if (seq && state.transcript.some((l) => l.nseq === seq)) return;
+      const now = Date.now();
+      const ts = Number.isFinite(startedAt) && startedAt > 0 ? Math.min(startedAt, now) : now;
+      const line = { id: generateId(), text, timestamp: ts, bookmarked: false };
+      if (seq) line.nseq = seq;
       state.transcript.push(line);
       addTranscriptLine(line);
       emit('transcript:add', line);
@@ -190,7 +213,12 @@ export function buildSttCallbacks({ withStream }) {
     },
     // In the slow-retry phase the same failure would toast every 30s; stay quiet there.
     onError: (err) => { if (sttRecoverAttempts <= 5) showToast(err, 'error'); },
-    onFatalError: (engineName, reason) => recoverStt(engineName, reason),
+    // 'user-stopped': ended from outside the page (the Android app's notification) → pause.
+    // settled: the dead engine's stop() result — pause waits for its last lines/recording.
+    onFatalError: (engineName, reason, settled) => {
+      if (reason === 'user-stopped') { pause('user', settled); return; }
+      recoverStt(engineName, reason);
+    },
     onConnecting: () => { if (!connectedShown) showTranscriptConnecting(); },
     onConnected: (engine) => {
       state.sttEngineName = engine;
@@ -202,6 +230,13 @@ export function buildSttCallbacks({ withStream }) {
       syncSessionUI();
     },
   };
+}
+
+/** Highest Android-service line number already in the transcript (0 when none). */
+function lastNativeSeq() {
+  let max = 0;
+  for (const l of state.transcript) if (l.nseq > max) max = l.nseq;
+  return max;
 }
 
 let sttStarting = null;   // in-flight startStt(): concurrent callers share it
@@ -235,11 +270,24 @@ async function doStartStt({ withStream }) {
   return true;
 }
 
+/** @returns {any} the engine's stop() result (a promise when it still hands over lines/audio) */
 function stopStt() {
-  if (!stt) return;
-  stt.stop();
+  if (!stt) return undefined;
+  const settled = stt.stop();
   stt = null;
   state.sttEngineName = null;
+  return settled;
+}
+
+/** Wait (bounded) for an engine to hand over its last lines and recording. */
+async function awaitSettled(settled, ms = 30000) {
+  if (!settled || typeof settled.then !== 'function') return;
+  let timer;
+  await Promise.race([
+    Promise.resolve(settled).catch(() => {}),
+    new Promise((r) => { timer = setTimeout(r, ms); }),
+  ]);
+  clearTimeout(timer);
 }
 
 /**
@@ -366,7 +414,8 @@ export async function resume() {
 
 function afterRecordingStarted() {
   // Screen-off recording: media-session keep-alive so Android keeps the tab (and mic) alive.
-  if (isMobileLike()) startKeepAlive({ title: state.meetingTitle || 'Meeting AI' }).then(ok => log(`keep-alive ${ok ? 'on' : 'unavailable'}`));
+  // Not needed in the Android app: its foreground service keeps recording by itself.
+  if (isMobileLike() && stt?.engineName !== 'android-service') startKeepAlive({ title: state.meetingTitle || 'Meeting AI' }).then(ok => log(`keep-alive ${ok ? 'on' : 'unavailable'}`));
   if (window.__nativeBridge?.isNative && window.ReactNativeWebView) {
     window.ReactNativeWebView.postMessage(JSON.stringify({
       type: 'recordingStarted', title: state.meetingTitle || 'Meeting AI',
@@ -385,12 +434,12 @@ function afterRecordingStarted() {
 
 /**
  * @param {'user'|'idle'|'maxDuration'|'end'|'switch'} reason
+ * @param {any} [pending] a stopped engine's settle promise to wait for as well
  */
-export async function pause(reason = 'user') {
+export async function pause(reason = 'user', pending = undefined) {
   if (state.phase !== 'recording') { log(`pause(${reason}) ignored in phase ${state.phase}`); return false; }
 
-  if (reason !== 'end' && stt?.supportsPause) stt.pause();
-  else stopStt();
+  const settled = (reason !== 'end' && stt?.supportsPause) ? stt.pause() : stopStt();
 
   if (window.__nativeBridge?.isNative && window.ReactNativeWebView) {
     window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'recordingStopped' }));
@@ -406,6 +455,10 @@ export async function pause(reason = 'user') {
 
   applyPhase('paused', reason);
   emit('recording:stopped');
+  // The Android service delivers its last lines and its recording after it stops: wait, so
+  // the save below (and the end sheet's diarize check) sees them.
+  // pending: an engine that already stopped itself (notification Stop) and is still settling.
+  await Promise.all([awaitSettled(settled), awaitSettled(pending)]);
   // A failed save must never block the end sheet that follows a pause('end').
   try { hooks.autoSave?.(); } catch (err) { log(`autoSave failed on pause: ${err?.message || err}`); }
   return true;
