@@ -196,8 +196,136 @@ const LEGACY_PRESET_IDS = {
   study: 'one_on_one', // 배움·멘토링: a mentoring talk is a 1:1 conversation
 };
 
+/**
+ * Auto mode preset: starts with zero setup and lets the AI detect whether the session is
+ * a lecture, meeting, or 1:1 conversation from the live transcript.
+ */
+export const AUTO_PRESET = {
+  id: 'auto',
+  icon: 'sparkles',
+  meetingType: 'auto',
+  ko: {
+    name: '자동 (Auto)',
+    description: 'AI가 대화 내용을 보고 강의·회의·1:1을 자동 파악해 맞춤 정리',
+    summary: '자동 모드 — 별도 선택 없이 시작하면 AI가 대화 성격을 파악해 가장 알맞은 구조로 실시간 노트와 최종 문서를 작성합니다.',
+    subjectPlaceholder: '예: 오늘 어떤 도움이 필요하신가요? (선택)',
+    focusPoints: [],
+    analysisPrompt: `당신은 실시간 대화·회의·강의 AI 어시스턴트입니다.
+먼저 트랜스크립트의 성격을 파악해 응답의 **맨 첫 줄**에 반드시 아래 HTML 주석 중 하나만 단독으로 적으세요(사용자에게는 숨겨집니다):
+- 강의·세미나·발표·교육이면: <!-- detected: lecture -->
+- 팀 회의·기획·업무 논의·미팅이면: <!-- detected: meeting -->
+- 1:1 대화·상담·면담·인터뷰면: <!-- detected: conversation -->
+
+그 다음 줄부터 파악한 상황에 가장 어울리는 마크다운 구조로 정리하세요:
+## 🎯 지금 핵심
+(현재 흐름 1~2줄 요약)
+
+## 📌 주요 내용
+- 강의면 핵심 개념·정의·논증, 회의면 결정된 것·열린 쟁점, 1:1이면 상대 요청·약속을 간결하게 정리
+
+## 👉 할 일 · 다음 단계
+- 담당자·기한·후속 조치가 언급된 경우에만 작성
+
+## 🔔 귓속말
+- 지금 바로 짚어보면 좋은 질문, 놓치기 쉬운 리스크, 강조된 마감/약속을 1~2개만 짧게 제안`,
+    chatSystemPrompt: '당신은 이 세션(강의·회의·대화)을 함께 듣고 있는 만능 AI 비서입니다. 대화의 성격에 맞춰 핵심 요약, 개념 풀이, 결정·할 일 정리, 질문 추천을 바로 쓸 수 있게 답하세요.',
+    chatPresets: [
+      '지금까지 핵심만 3줄로 정리해줘',
+      '지금 물어보면 좋은 질문 추천해줘',
+      '결정된 것과 할 일 뽑아줘',
+      '방금 나온 개념·맥락 쉽게 설명해줘',
+    ],
+    memoHint: '중요한 순간이나 궁금한 점을 적으면 AI가 상황에 맞게 반영해요',
+    context: '자동 모드: 대화 내용을 바탕으로 강의·회의·1:1 성격을 자동 판별해 가장 유용한 형식으로 정리한다.',
+  },
+  en: {
+    name: 'Auto',
+    description: 'AI detects lecture, meeting, or 1:1 automatically and adapts notes',
+    summary: 'Auto mode — start immediately and let AI infer the session type to structure live notes and the final document.',
+    subjectPlaceholder: 'e.g. What should AI help with today? (optional)',
+    focusPoints: [],
+    analysisPrompt: `You are a real-time AI assistant for lectures, meetings, and conversations.
+First, infer the session type from the transcript and output ONE of these HTML comments alone on the **very first line** (hidden from the user):
+- Lecture / seminar / talk / class: <!-- detected: lecture -->
+- Team meeting / planning / work sync: <!-- detected: meeting -->
+- 1:1 conversation / consultation / interview: <!-- detected: conversation -->
+
+Then write concise markdown notes tailored to that situation:
+## 🎯 Right Now
+(1-2 line summary of the current thread)
+
+## 📌 Key Points
+- Concepts/arguments for lectures, decisions/open issues for meetings, requests/commitments for 1:1s
+
+## 👉 Action Items & Next Steps
+- Include only when owners, dates, or follow-ups are mentioned
+
+## 🔔 Whispers
+- 1-2 short suggestions: sharp questions to ask now, risks, or emphasized deadlines`,
+    chatSystemPrompt: 'You are a versatile AI assistant attending this session. Adapt to the context to summarize key points, explain concepts, track decisions/actions, and suggest useful questions.',
+    chatPresets: [
+      'Summarize the key points so far in 3 lines',
+      'Suggest a good question to ask right now',
+      'List decisions and action items',
+      'Explain the concept or context just mentioned',
+    ],
+    memoHint: 'Jot down key moments or questions — AI weaves them into the notes',
+    context: 'Auto mode: infer whether this is a lecture, meeting, or 1:1 conversation and adapt the structure accordingly.',
+  },
+};
+
+/**
+ * Deep-help goal chips (A6): user picks what they want AI to help with on top of Auto or any preset.
+ */
+export const HELP_GOALS = [
+  {
+    id: 'summary',
+    ko: { label: '핵심 요약', prompt: '논의·발표의 핵심 결론과 흐름을 빠르고 간결하게 구조화해 요약' },
+    en: { label: 'Key Summary', prompt: 'Structure and summarize core takeaways and flow concisely' },
+  },
+  {
+    id: 'questions',
+    ko: { label: '질문 추천', prompt: '지금 바로 던지면 좋은 날카로운 질문·확인 질문을 귓속말로 적극 제안' },
+    en: { label: 'Question Ideas', prompt: 'Actively suggest sharp follow-up and clarifying questions as whispers' },
+  },
+  {
+    id: 'actions',
+    ko: { label: '할 일·담당자', prompt: '결정 사항, 실행 항목(담당자·기한), 후속 조치를 빠짐없이 추출' },
+    en: { label: 'Actions & Owners', prompt: 'Extract all decisions, action items (owner & due date), and follow-ups' },
+  },
+  {
+    id: 'risks',
+    ko: { label: '리스크·빈틈 점검', prompt: '논리적 허점, 반대 의견, 빠진 전제, 일정·비용 리스크를 짚어주기' },
+    en: { label: 'Risks & Gaps', prompt: 'Flag logical gaps, counterarguments, missing assumptions, and risks' },
+  },
+  {
+    id: 'terms',
+    ko: { label: '개념·용어 풀이', prompt: '어려운 전문 용어, 수식, 인용 개념을 쉬운 말과 원어로 함께 설명' },
+    en: { label: 'Explain Terms', prompt: 'Explain technical terms, formulas, and cited concepts in plain language' },
+  },
+  {
+    id: 'facts',
+    ko: { label: '숫자·약속 기록', prompt: '금액, 날짜, 수치, 조건, 상대방 약속을 들린 그대로 정확히 기록' },
+    en: { label: 'Facts & Numbers', prompt: 'Record figures, dates, terms, and commitments accurately as spoken' },
+  },
+];
+
+/** Convert selected deep-help goal IDs + optional free-text goal into focus-point lines. */
+export function buildHelpFocusLines(goalIds = [], customGoal = '', lang = 'ko') {
+  const L = lang === 'ko' ? 'ko' : 'en';
+  const lines = [];
+  for (const id of goalIds || []) {
+    const g = HELP_GOALS.find(item => item.id === id);
+    if (g) lines.push(g[L].prompt);
+  }
+  const extra = String(customGoal || '').trim();
+  if (extra) lines.push(extra);
+  return lines;
+}
+
 /** Built-in style ids (settings.meetingPreset) → the preset that owns them. */
 const MEETING_TYPE_PRESET = {
+  auto: 'auto',
   learning: 'lecture',
   minutes: 'meeting',
   conversation: 'one_on_one',
@@ -209,6 +337,7 @@ export const DEFAULT_PRESET_ID = 'lecture';
 /** Map an old or current preset id to a current one (custom_* ids pass through). */
 export function migratePresetId(id) {
   if (!id) return null;
+  if (id === 'auto') return 'auto';
   if (QUICK_PRESETS.some(p => p.id === id)) return id;
   if (LEGACY_PRESET_IDS[id]) return LEGACY_PRESET_IDS[id];
   if (MEETING_TYPE_PRESET[id]) return MEETING_TYPE_PRESET[id];
@@ -219,12 +348,14 @@ export function migratePresetId(id) {
 /** Preset id that owns a meetingPreset style id (custom_* → itself). */
 export function presetIdForMeetingType(meetingType) {
   if (!meetingType) return null;
+  if (meetingType === 'auto') return 'auto';
   if (String(meetingType).startsWith('custom_')) return meetingType;
   return MEETING_TYPE_PRESET[meetingType] || null;
 }
 
 export function getQuickPreset(id) {
   const mid = migratePresetId(id);
+  if (mid === 'auto') return AUTO_PRESET;
   return QUICK_PRESETS.find(p => p.id === mid) || null;
 }
 
@@ -269,7 +400,9 @@ function cleanLines(list) {
 export function buildQuickPresetConfig(preset, lang, edits = {}) {
   const L = lang === 'ko' ? 'ko' : 'en';
   const subject = String(edits.subject || '').trim();
-  const focusPoints = cleanLines(edits.focusPoints ?? preset.focusPoints);
+  const baseFocus = cleanLines(edits.focusPoints ?? preset.focusPoints);
+  const helpFocus = buildHelpFocusLines(edits.helpGoals, edits.customGoal, L);
+  const focusPoints = [...baseFocus, ...helpFocus];
   const chatPresets = cleanLines(edits.chatPresets ?? preset.chatPresets);
 
   let analysisPrompt = preset.analysisPrompt || getTypeDefaultPrompt(preset.meetingType);

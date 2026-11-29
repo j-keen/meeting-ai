@@ -304,11 +304,23 @@ function recoverStt(engineName, reason) {
   }
   if (recTimers.has('sttRecover')) return; // a retry is already scheduled
   sttRecoverAttempts++;
+  if (sttRecoverAttempts === 1) {
+    setSessionStatusOverride(t('stt.reconnecting'));
+  }
   if (sttRecoverAttempts === 6) {
-    // Tell the user once, but keep trying slowly: the network usually comes back and a
-    // meeting that silently stops transcribing is worse than a late recovery.
+    // Tell the user once, with a direct retry button, while keeping slow background retries.
     log('stt recovery: fast retries exhausted, continuing every 30s');
-    showToast(t('stt.connection_failed'), 'error');
+    const reasonHint = reason === 'mic' ? t('stt.recover_mic_hint')
+      : reason === 'connect' ? t('stt.recover_net_hint')
+      : t('stt.connection_failed');
+    const retryNow = () => {
+      if (state.phase !== 'recording') return;
+      sttRecoverAttempts = 0;
+      recTimers.clear('sttRecover');
+      startStt({ withStream: false });
+    };
+    retryNow._undoLabel = t('stt.retry_now');
+    import('./ui.js').then(({ showUndoToast }) => showUndoToast(reasonHint, retryNow, 8000));
     if (engineName === 'webspeech' || engineName === 'webspeech-local') offerKeyboardSwitch();
   }
   const delay = sttRecoverAttempts > 5 ? 30000 : Math.min(1000 * sttRecoverAttempts, 5000);
@@ -636,6 +648,8 @@ export function reset() {
   state.minutesVersions = [];
   state.minutesPromptConfig = { referenceDoc: '', basePromptOverride: '', userInstruction: '', docKind: '' };
   state.referenceIds = null;
+  state.autoDetectedKind = null;
+  state.sessionHelpGoals = [];
   state.source = 'live';
   webspeechFatalCount = 0;
   switchOfferShown = false;

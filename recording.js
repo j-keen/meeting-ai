@@ -2,7 +2,7 @@
 
 import { state, emit } from './event-bus.js';
 import { modelFor } from './models.js';
-import { hasRecording, getCurrentRecordingSize, deleteRecording } from './audio-recorder.js';
+import { hasRecording, getRecording, getCurrentRecordingSize, deleteRecording } from './audio-recorder.js';
 import * as session from './meeting-session.js';
 import { initSessionUI } from './session-ui.js';
 import { escapeHtml } from './utils.js';
@@ -17,7 +17,7 @@ import {
 import {
   showToast, showCenterToast, showWhisperToast,
   showAnalysisSkeletons, renderAnalysis,
-  updateTranscriptLineUI,
+  addTranscriptLine, updateTranscriptLineUI,
   showAiWaiting, showChatWaiting,
 } from './ui.js';
 import { t, getDateLocale, refreshTermVariants, getAiLanguage } from './i18n.js';
@@ -571,6 +571,10 @@ export async function runAnalysis({ fresh = false } = {}) {
     state.currentAnalysis = result;
     result.transcriptLength = state.transcript.length;
     state.analysisHistory.push(result);
+    if (result.detectedKind && state.settings.meetingPreset === 'auto') {
+      state.autoDetectedKind = result.detectedKind;
+      emit('auto:detected', { kind: result.detectedKind });
+    }
     renderAnalysis(result);
 
     // Show whisper toasts
@@ -651,10 +655,9 @@ export function autoSave() {
 }
 
 export function endMeeting() {
-  // Block if nothing was recorded/typed/chatted
   const hasContent = state.transcript.length > 0 || state.memos.length > 0 || state.chatHistory.length > 0;
   if (!hasContent) {
-    showToast(t('toast.empty_meeting'), 'warning');
+    handleEmptySessionEnd();
     return;
   }
 
@@ -668,11 +671,130 @@ export function endMeeting() {
 export function endMeetingNow() {
   const hasContent = state.transcript.length > 0 || state.memos.length > 0 || state.chatHistory.length > 0;
   if (!hasContent) {
-    showToast(t('toast.empty_meeting'), 'warning');
-    return false;
+    handleEmptySessionEnd();
+    return true;
   }
   proceedEndMeeting();
   return true;
+}
+
+function discardEmptySession() {
+  const mid = state.meetingId;
+  clearDraftRecovery();
+  clearActiveSession();
+  if (mid) {
+    deleteMeeting(mid);
+    if (window.deleteMeetingWithSync) window.deleteMeetingWithSync(mid);
+    deleteRecording(mid).catch(() => {});
+  }
+  resetMeeting();
+  showToast(t('toast.empty_ended'), 'info');
+}
+
+async function handleEmptySessionEnd() {
+  emit('meeting:ending');
+  if (state.phase === 'recording') {
+    await session.pause('end');
+  }
+  clearDraftRecovery();
+  const mid = state.meetingId;
+  const hasAudio = !!(state._audioRecorded || (mid && await hasRecording(mid).catch(() => false)));
+  if (!hasAudio) {
+    discardEmptySession();
+    return;
+  }
+  showEmptySessionAudioDialog();
+}
+
+function showEmptySessionAudioDialog() {
+  const overlay = document.createElement('div');
+  overlay.className = 'modal-overlay end-confirm-overlay';
+  overlay.innerHTML = `
+    <div class="modal" style="max-width:420px;">
+      <div class="modal-body" style="padding:24px;text-align:center;">
+        <p style="font-size:1.05rem;font-weight:600;margin-bottom:6px;">${escapeHtml(t('empty_end.title'))}</p>
+        <p style="color:var(--text-secondary);font-size:0.88rem;margin-bottom:18px;">${escapeHtml(t('empty_end.desc'))}</p>
+        <div style="display:flex;flex-direction:column;gap:8px;">
+          <button class="btn btn-primary" id="btnEmptyRetryTranscribe">${escapeHtml(t('empty_end.retry_transcribe'))}</button>
+          <button class="btn" id="btnEmptyKeepAudio">${escapeHtml(t('empty_end.keep_audio'))}</button>
+          <button class="btn btn-discard" id="btnEmptyDiscard">${escapeHtml(t('empty_end.discard'))}</button>
+        </div>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(overlay);
+
+  const retryBtn = overlay.querySelector('#btnEmptyRetryTranscribe');
+  const keepBtn = overlay.querySelector('#btnEmptyKeepAudio');
+  const discardBtn = overlay.querySelector('#btnEmptyDiscard');
+
+  keepBtn.onclick = () => {
+    overlay.remove();
+    state.meetingTitle = $('#meetingTitleInput')?.value || state.meetingTitle || t('history.untitled');
+    autoSave();
+    session.markEnded();
+    showToast(t('empty_end.audio_saved'), 'success');
+    resetMeeting();
+  };
+
+  discardBtn.onclick = () => {
+    overlay.remove();
+    discardEmptySession();
+  };
+
+  retryBtn.onclick = async () => {
+    retryBtn.disabled = true;
+    keepBtn.disabled = true;
+    discardBtn.disabled = true;
+    retryBtn.textContent = t('empty_end.transcribing');
+    try {
+      const rec = state.meetingId ? await getRecording(state.meetingId) : null;
+      if (!rec?.blob) throw new Error('No audio blob');
+      const lang = state.settings.language || 'ko';
+      const resp = await fetch(`/api/transcribe?language=${encodeURIComponent(lang)}`, {
+        method: 'POST',
+        body: rec.blob,
+        headers: { 'Content-Type': rec.mimeType || rec.blob.type || 'audio/webm' },
+      });
+      if (!resp.ok) {
+        const errData = await resp.json().catch(() => ({}));
+        throw new Error(errData.error || `HTTP ${resp.status}`);
+      }
+      const data = await resp.json();
+      if (!data.lines?.length) {
+        showToast(t('import.no_speech'), 'warning');
+        retryBtn.disabled = false;
+        keepBtn.disabled = false;
+        discardBtn.disabled = false;
+        retryBtn.textContent = t('empty_end.retry_transcribe');
+        return;
+      }
+      const base = state.meetingStartTime || Date.now();
+      data.lines.forEach((line) => {
+        const entry = {
+          id: generateId(),
+          text: line.text,
+          timestamp: base + Math.round((line.start || 0) * 1000),
+          bookmarked: false,
+        };
+        state.transcript.push(entry);
+        addTranscriptLine(entry);
+      });
+      overlay.remove();
+      showToast(t('import.upload_success', { lines: data.lines.length }), 'success');
+      showEndMeetingModal();
+    } catch (err) {
+      showToast(t('import.transcribe_error') + ': ' + (err?.message || ''), 'error');
+      retryBtn.disabled = false;
+      keepBtn.disabled = false;
+      discardBtn.disabled = false;
+      retryBtn.textContent = t('empty_end.retry_transcribe');
+    }
+  };
+
+  overlay.addEventListener('click', (e) => {
+    if (e.target === overlay) overlay.remove();
+  });
 }
 
 async function proceedEndMeeting() {

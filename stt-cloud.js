@@ -14,6 +14,92 @@ const WS_URL = 'wss://api.openai.com/v1/realtime?intent=transcription';
 const SAMPLE_RATE = 24000;
 export const CLOUD_STT_MODELS = ['gpt-4o-mini-transcribe', 'gpt-4o-transcribe'];
 
+/** Linearly resample mono Float32 audio from `fromRate` to `toRate` (no-op when rates match). */
+export function resampleFloat32(input, fromRate, toRate = SAMPLE_RATE) {
+  if (!input || !input.length || !fromRate || Math.abs(fromRate - toRate) < 1) return input;
+  const ratio = fromRate / toRate;
+  const outLen = Math.max(1, Math.round(input.length / ratio));
+  const out = new Float32Array(outLen);
+  for (let i = 0; i < outLen; i++) {
+    const srcIdx = i * ratio;
+    const i0 = Math.floor(srcIdx);
+    const i1 = Math.min(i0 + 1, input.length - 1);
+    const frac = srcIdx - i0;
+    out[i] = input[i0] + (input[i1] - input[i0]) * frac;
+  }
+  return out;
+}
+
+/** Create an AudioContext preferring 24 kHz, falling back to device default rate if unsupported. */
+function createAudioContext() {
+  const AC = window.AudioContext || /** @type {any} */ (window).webkitAudioContext;
+  if (!AC) return null;
+  try {
+    return new AC({ sampleRate: SAMPLE_RATE });
+  } catch {
+    return new AC();
+  }
+}
+
+/**
+ * Quick 1-second mic + cloud STT readiness check (B5).
+ * Opens the mic briefly, measures peak level, verifies AudioContext runs, and probes /api/realtime-token.
+ */
+export async function runMicQuickCheck({ durationMs = 900 } = {}) {
+  let testStream = null;
+  let testCtx = null;
+  try {
+    testCtx = createAudioContext();
+    testCtx?.resume?.().catch?.(() => {});
+    const [media, cloudOk] = await Promise.all([
+      navigator.mediaDevices.getUserMedia({ audio: true }),
+      fetch('/api/realtime-token', { method: 'GET' })
+        .then(r => r.json().catch(() => ({})))
+        .then(d => d?.configured === true)
+        .catch(() => false),
+    ]);
+    testStream = media;
+    let peak = 0;
+    if (testCtx && typeof testCtx.createAnalyser === 'function') {
+      await testCtx.resume?.().catch?.(() => {});
+      const src = testCtx.createMediaStreamSource(testStream);
+      const analyser = testCtx.createAnalyser();
+      analyser.fftSize = 512;
+      src.connect(analyser);
+      const buf = new Float32Array(analyser.fftSize);
+      const end = Date.now() + durationMs;
+      while (Date.now() < end) {
+        analyser.getFloatTimeDomainData(buf);
+        for (let i = 0; i < buf.length; i++) {
+          const v = Math.abs(buf[i]);
+          if (v > peak) peak = v;
+        }
+        await new Promise(r => setTimeout(r, 80));
+      }
+    }
+    return {
+      ok: true,
+      micOk: true,
+      cloudOk,
+      sampleRate: testCtx?.sampleRate || SAMPLE_RATE,
+      peakLevel: peak,
+      audioState: testCtx?.state || 'unknown',
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      micOk: false,
+      cloudOk: false,
+      sampleRate: 0,
+      peakLevel: 0,
+      error: err?.name || err?.message || 'mic_error',
+    };
+  } finally {
+    try { testStream?.getTracks?.().forEach(tr => tr.stop()); } catch { /* ignore */ }
+    try { testCtx?.close?.().catch?.(() => {}); } catch { /* ignore */ }
+  }
+}
+
 /**
  * @param {{ language?: string, model?: string, getPersonalKey?: () => string }} opts
  */
@@ -218,7 +304,16 @@ export function createCloudEngine({ language = 'ko', model = CLOUD_STT_MODELS[0]
   }
 
   async function startAudio(mediaStream) {
-    ctx = new (window.AudioContext || /** @type {any} */ (window).webkitAudioContext)({ sampleRate: SAMPLE_RATE });
+    // Reuse the AudioContext pre-created inside the user-gesture call of start() so iOS Safari
+    // and mobile Chrome do not start suspended after async getUserMedia/connect awaits.
+    if (!ctx || ctx.state === 'closed') {
+      ctx = createAudioContext();
+    }
+    if (!ctx) return 'none';
+    if (ctx.state === 'suspended') {
+      try { await ctx.resume(); } catch { /* will retry on health check */ }
+    }
+    if (!active || !ctx) return 'none';
     const source = ctx.createMediaStreamSource(mediaStream);
     // Level meter on the same source (no second mic): read by the pocket-mode overlay.
     if (typeof ctx.createAnalyser === 'function') {
@@ -242,8 +337,13 @@ export function createCloudEngine({ language = 'ko', model = CLOUD_STT_MODELS[0]
       } catch { /* fall back below */ }
     }
     if (!active || !ctx) return 'none';
+    const actualRate = ctx.sampleRate || SAMPLE_RATE;
     processor = ctx.createScriptProcessor(4096, 1, 1);
-    processor.onaudioprocess = (e) => sendPcm(floatToPcm16Base64(e.inputBuffer.getChannelData(0)));
+    processor.onaudioprocess = (e) => {
+      const ch = e.inputBuffer.getChannelData(0);
+      const samples = actualRate !== SAMPLE_RATE ? resampleFloat32(ch, actualRate, SAMPLE_RATE) : ch;
+      sendPcm(floatToPcm16Base64(samples));
+    };
     source.connect(processor);
     processor.connect(ctx.destination);
     return 'scriptprocessor';
@@ -264,11 +364,17 @@ export function createCloudEngine({ language = 'ko', model = CLOUD_STT_MODELS[0]
       dead = false;
       reconnects = 0;
       interim = '';
+      // Pre-create & resume AudioContext synchronously inside the user-gesture turn (iOS Safari).
+      if (!ctx || ctx.state === 'closed') {
+        ctx = createAudioContext();
+      }
+      resumeCtx();
       try {
         stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       } catch (err) {
-        if (!active) return { started: false }; // stopped while asking for the mic
+        if (!active) { teardown(); return { started: false }; } // stopped while asking for the mic
         active = false;
+        teardown();
         onError?.(t('stt.cloud_mic_unavailable', { reason: err.name }));
         onFatalError?.('cloud', err.name === 'NotAllowedError' || err.name === 'SecurityError' ? 'permanent' : 'mic');
         return { started: false };

@@ -10,7 +10,7 @@ import { escapeHtml } from './utils.js';
 import { showToast, showChatWaiting } from './ui.js';
 import { confirmDialog } from './ui/dialogs.js';
 import {
-  QUICK_PRESETS, DEFAULT_PRESET_ID, localizePreset, customTypeAsPreset, buildQuickPresetConfig,
+  QUICK_PRESETS, AUTO_PRESET, DEFAULT_PRESET_ID, localizePreset, customTypeAsPreset, buildQuickPresetConfig,
   migratePresetId, presetIdForMeetingType, provisionalTitle, getActivePresetId, getActivePresetType,
 } from './quick-presets.js';
 
@@ -27,11 +27,26 @@ export function listQuickPresets() {
   return [...builtIns, ...customs];
 }
 
-/** A preset by id (old built-in ids are migrated); null when it no longer exists. */
+/** A preset by id (old built-in ids are migrated; 'auto' resolves to AUTO_PRESET); null when missing. */
 export function findPreset(id) {
   const mid = migratePresetId(id);
   if (!mid) return null;
+  if (mid === 'auto') return localizePreset(AUTO_PRESET, getAiLanguage());
   return listQuickPresets().find(p => p.id === mid) || null;
+}
+
+/** Remembered start screen mode: 'auto' (default) | 'preset' | 'deep' (B1). */
+export function getStartMode() {
+  try {
+    const saved = loadSettings() || {};
+    if (['auto', 'preset', 'deep'].includes(saved.startMode)) return saved.startMode;
+  } catch { /* ignore */ }
+  return 'auto';
+}
+
+export function setStartMode(mode) {
+  if (!['auto', 'preset', 'deep'].includes(mode)) return;
+  try { saveSettings({ startMode: mode }); } catch { /* ignore */ }
 }
 
 /** Short type label for a saved meeting's style id ("강의", "회의", a custom preset name). */
@@ -57,13 +72,13 @@ export function setStartPresetId(id) {
 }
 
 // ===== Applying a preset =====
-/** Session config for a preset id, with the provisional "9월 27일 강의" title. */
-export function presetConfig(id, date = new Date()) {
+/** Session config for a preset id (including 'auto'), with provisional title and optional deep-help edits. */
+export function presetConfig(id, date = new Date(), edits = {}) {
   const preset = findPreset(id);
   if (!preset) return null;
   const lang = getAiLanguage() === 'ko' ? 'ko' : 'en';
-  const config = buildQuickPresetConfig(preset, lang);
-  config.title = provisionalTitle(preset.name, date, lang);
+  const config = buildQuickPresetConfig(preset, lang, edits);
+  if (!config.title) config.title = provisionalTitle(preset.name, date, lang);
   return config;
 }
 
@@ -98,9 +113,11 @@ export function applyPresetConfig(config, { remember = true } = {}) {
   if (state.minutesPromptConfig) state.minutesPromptConfig.docKind = '';
 }
 
-/** Start recording right away with a preset (the start screen's big button). */
-export function startWithPreset(id) {
-  const config = presetConfig(id) || presetConfig(DEFAULT_PRESET_ID);
+/** Start recording right away with a preset or 'auto' (plus optional deep-help edits). */
+export function startWithPreset(id, edits = {}) {
+  const config = presetConfig(id, new Date(), edits) || presetConfig(DEFAULT_PRESET_ID, new Date(), edits);
+  if (id === 'auto') state.autoDetectedKind = null;
+  state.sessionHelpGoals = Array.isArray(edits.helpGoals) ? [...edits.helpGoals] : [];
   emit('quickPreset:start', config);
 }
 
@@ -245,7 +262,14 @@ export function updateSessionTypeChip() {
   const show = typeSwitchVisible();
   chip.hidden = !show;
   if (!show) return;
-  const name = findPreset(getActivePresetId())?.name || state.settings?.activeQuickPreset?.name || '—';
+  const activeId = getActivePresetId();
+  let name = findPreset(activeId)?.name || state.settings?.activeQuickPreset?.name || '—';
+  if (activeId === 'auto') {
+    const kind = state.autoDetectedKind;
+    const kindMap = { lecture: 'lecture', meeting: 'meeting', conversation: 'one_on_one' };
+    const detectedName = kind && kindMap[kind] ? findPreset(kindMap[kind])?.name : '';
+    name = detectedName ? `${t('start.mode_auto_short')} · ${detectedName}` : t('start.mode_auto_short');
+  }
   const label = chip.querySelector('.session-type-chip-label');
   if (label) label.textContent = name;
   chip.setAttribute('aria-label', t('session_type.aria', { name }));
@@ -254,13 +278,50 @@ export function updateSessionTypeChip() {
 function openTypeSheet() {
   const modal = $('#sessionTypeModal');
   if (!modal) return;
-  renderPresetChips($('#sessionTypeChips'), {
+  const chipsEl = $('#sessionTypeChips');
+  renderPresetChips(chipsEl, {
     selectedId: getActivePresetId(),
     onSelect: (id) => {
       modal.hidden = true;
       switchSessionType(id);
     },
   });
+  // Prepend Auto chip so the user can switch back to Auto mid-session (A7)
+  if (chipsEl) {
+    const autoBtn = document.createElement('button');
+    autoBtn.type = 'button';
+    autoBtn.className = 'start-chip' + (getActivePresetId() === 'auto' ? ' is-selected' : '');
+    autoBtn.setAttribute('role', 'radio');
+    autoBtn.setAttribute('aria-checked', String(getActivePresetId() === 'auto'));
+    autoBtn.dataset.presetId = 'auto';
+    autoBtn.textContent = t('start.mode_auto_short');
+    autoBtn.addEventListener('click', () => {
+      modal.hidden = true;
+      switchSessionType('auto');
+    });
+    chipsEl.prepend(autoBtn);
+  }
+  // Inline mid-session help-goal override input (A7)
+  let helpBox = modal.querySelector('#sessionTypeHelpBox');
+  if (!helpBox) {
+    helpBox = document.createElement('div');
+    helpBox.id = 'sessionTypeHelpBox';
+    helpBox.className = 'type-sheet-help';
+    helpBox.innerHTML = `
+      <input type="text" id="sessionTypeHelpInput" class="start-quick-input" placeholder="${escapeHtml(t('start.quick_goal_placeholder'))}">
+      <button type="button" class="btn btn-sm btn-primary" id="btnSessionTypeHelpApply">${escapeHtml(t('dialog.save'))}</button>
+    `;
+    modal.querySelector('.type-sheet-hint')?.before(helpBox);
+    helpBox.querySelector('#btnSessionTypeHelpApply')?.addEventListener('click', () => {
+      const val = helpBox.querySelector('#sessionTypeHelpInput')?.value?.trim() || '';
+      state.analysisContext = val;
+      modal.hidden = true;
+      if (state.transcript?.length || state.memos?.length) emit('analysis:rerunFresh');
+      showToast(t('start.goal_applied'), 'success');
+    });
+  }
+  const helpInput = helpBox.querySelector('#sessionTypeHelpInput');
+  if (helpInput) helpInput.value = state.analysisContext || '';
   modal.hidden = false;
   requestAnimationFrame(() => modal.querySelector('.start-chip[aria-checked="true"]')?.focus());
 }
@@ -309,6 +370,7 @@ export function initQuickStart() {
   chip?.addEventListener('click', openTypeSheet);
   on('session:transition', () => updateSessionTypeChip());
   on('customTypes:change', () => updateSessionTypeChip());
+  on('auto:detected', () => updateSessionTypeChip());
 
   // AI preset builder saved a new preset → it becomes the selected chip (optionally starts)
   on('preset:saved', ({ id, start } = {}) => {

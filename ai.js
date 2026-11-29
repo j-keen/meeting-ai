@@ -56,13 +56,28 @@ export function isLectureSession(meetingPreset, categories = []) {
 
 export const FINAL_DOC_KINDS = ['lecture', 'meeting', 'conversation'];
 
+/** Strip and return `<!-- detected: lecture|meeting|conversation -->` emitted by Auto mode. */
+export function extractDetectedKind(rawText) {
+  const text = String(rawText || '');
+  const match = text.match(/<!--\s*detected:\s*(lecture|meeting|conversation)\s*-->/i);
+  if (!match) return { kind: null, text };
+  const kind = match[1].toLowerCase();
+  const cleaned = text.replace(/<!--\s*detected:\s*(lecture|meeting|conversation)\s*-->\s*/gi, '').trimStart();
+  return { kind, text: cleaned };
+}
+
 /**
  * Which final document a session gets: 'lecture' (강의 노트), 'conversation' (대화 노트,
  * the 1:1 preset) or 'meeting' (회의록). An explicit valid `override` wins (regenerate as
- * another type).
+ * another type). In 'auto' mode, uses `detectedKind` (or `state.autoDetectedKind`).
  */
-export function getFinalDocKind(meetingPreset, categories = [], override = '') {
+export function getFinalDocKind(meetingPreset, categories = [], override = '', detectedKind = '') {
   if (FINAL_DOC_KINDS.includes(override)) return override;
+  if (meetingPreset === 'auto') {
+    const autoKind = detectedKind || state?.autoDetectedKind || '';
+    if (FINAL_DOC_KINDS.includes(autoKind)) return autoKind;
+    return 'meeting';
+  }
   if (meetingPreset === 'conversation') return 'conversation';
   return isLectureSession(meetingPreset, categories) ? 'lecture' : 'meeting';
 }
@@ -391,7 +406,7 @@ export async function analyzeTranscript({
       if (onStream) {
         const result = await callGeminiGuarded(model, body, {
           category: 'analysis',
-          onStream: (_chunk, fullSoFar) => { onStream(fullSoFar); },
+          onStream: (_chunk, fullSoFar) => { onStream(extractDetectedKind(fullSoFar).text); },
         });
         rawText = result.text;
       } else {
@@ -399,8 +414,11 @@ export async function analyzeTranscript({
         rawText = responseText(data);
       }
 
+      const detected = extractDetectedKind(rawText);
+      const strippedRaw = detected.text;
+
       // Try JSON parse for backward compatibility with old-style prompts
-      const parsed = parseGeminiResponse(rawText);
+      const parsed = parseGeminiResponse(strippedRaw);
       if (parsed && parsed.summary) {
         return {
           flow: parsed.flow || '',
@@ -410,17 +428,19 @@ export async function analyzeTranscript({
           actionItems: flattenItems(parsed.actionItems),
           suggestions: flattenItems(parsed.suggestions),
           markdown: null,
+          detectedKind: detected.kind,
           timestamp: Date.now(),
         };
       }
 
       // Markdown response (new default)
-      const { cleaned, whispers } = extractWhispers(rawText);
+      const { cleaned, whispers } = extractWhispers(strippedRaw);
       return {
         markdown: cleaned,
         flow: extractHeadline(cleaned),
         summary: cleaned,
         whispers,
+        detectedKind: detected.kind,
         timestamp: Date.now(),
       };
     } catch (err) {

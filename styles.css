@@ -9811,3 +9811,122 @@ html.pocket-active .toast {
   .speaker-bar-actions { margin-left: 0; }
   .transcript-speaker { max-width: 5.5em; }
 }
+
+/* ===== Start Screen 3-Mode Tabs, Deep Help & Mic Check ===== */
+.start-mic-status {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  text-align: center;
+  background: var(--bg-tertiary, rgba(128, 128, 128, 0.12));
+  color: var(--text-secondary);
+}
+.start-mic-status.is-ok {
+  background: rgba(34, 197, 94, 0.14);
+  color: var(--success, #16a34a);
+}
+.start-mic-status.is-error {
+  background: rgba(239, 68, 68, 0.14);
+  color: var(--danger, #dc2626);
+}
+
+.start-mode-tabs {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--bg-tertiary, rgba(128, 128, 128, 0.12));
+  margin-bottom: 12px;
+  max-width: 100%;
+}
+.start-mode-tab {
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 7px 14px;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+  white-space: nowrap;
+}
+.start-mode-tab.is-active {
+  background: var(--bg-primary, #fff);
+  color: var(--text-primary);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+}
+
+.start-quick-goal-row {
+  width: 100%;
+  max-width: 380px;
+  margin: 0 auto 14px;
+}
+.start-quick-input {
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border, rgba(128, 128, 128, 0.25));
+  background: var(--bg-secondary, transparent);
+  color: var(--text-primary);
+  font-size: 13px;
+  box-sizing: border-box;
+}
+.start-quick-input:focus {
+  outline: none;
+  border-color: var(--accent, #6366f1);
+}
+
+.start-deep-panel {
+  width: 100%;
+  max-width: 420px;
+  margin: 0 auto 14px;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.start-deep-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  margin-top: 2px;
+}
+.start-chips-compact {
+  justify-content: flex-start;
+  gap: 6px;
+}
+.start-help-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.start-help-chip {
+  border: 1px solid var(--border, rgba(128, 128, 128, 0.28));
+  background: var(--bg-secondary, transparent);
+  color: var(--text-primary);
+  border-radius: 999px;
+  padding: 6px 11px;
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+.start-help-chip.is-selected {
+  background: var(--accent, #6366f1);
+  border-color: var(--accent, #6366f1);
+  color: #fff;
+}
+.start-deep-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+}
+.type-sheet-help {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin: 12px 0 8px;
+}
