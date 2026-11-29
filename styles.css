@@ -9812,56 +9812,61 @@ html.pocket-active .toast {
   .transcript-speaker { max-width: 5.5em; }
 }
 
-/* ===== Start Screen 3-Mode Tabs, Deep Help & Mic Check ===== */
-.start-mic-status {
-  margin: 0 0 12px;
-  padding: 8px 12px;
-  border-radius: 10px;
-  font-size: 12.5px;
-  text-align: center;
-  background: var(--bg-tertiary, rgba(128, 128, 128, 0.12));
-  color: var(--text-secondary);
-}
-.start-mic-status.is-ok {
-  background: rgba(34, 197, 94, 0.14);
-  color: var(--success, #16a34a);
-}
-.start-mic-status.is-error {
-  background: rgba(239, 68, 68, 0.14);
-  color: var(--danger, #dc2626);
-}
-
-.start-mode-tabs {
-  display: inline-flex;
-  gap: 4px;
-  padding: 4px;
-  border-radius: 12px;
-  background: var(--bg-tertiary, rgba(128, 128, 128, 0.12));
-  margin-bottom: 12px;
-  max-width: 100%;
-}
-.start-mode-tab {
-  border: none;
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: 13px;
-  font-weight: 600;
-  padding: 7px 14px;
-  border-radius: 9px;
-  cursor: pointer;
-  transition: background 0.15s, color 0.15s;
-  white-space: nowrap;
-}
-.start-mode-tab.is-active {
-  background: var(--bg-primary, #fff);
-  color: var(--text-primary);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
-}
-
-.start-quick-goal-row {
+/* ===== Start Screen Optional Help Drawer & Type Sheet Help ===== */
+.start-help-drawer {
   width: 100%;
   max-width: 380px;
-  margin: 0 auto 14px;
+  margin-top: 14px;
+  border-top: 1px solid var(--border-light, rgba(128, 128, 128, 0.16));
+  padding-top: 10px;
+}
+.start-help-summary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--text-muted);
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+  padding: 4px 0;
+}
+.start-help-summary::-webkit-details-marker { display: none; }
+.start-help-summary:hover { color: var(--text-primary); }
+.start-help-chevron {
+  transition: transform 0.18s ease;
+}
+.start-help-drawer[open] .start-help-chevron {
+  transform: rotate(180deg);
+}
+.start-help-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 10px;
+  text-align: left;
+}
+.start-help-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+.start-help-chip {
+  border: 1px solid var(--border, rgba(128, 128, 128, 0.28));
+  background: var(--bg-secondary, transparent);
+  color: var(--text-primary);
+  border-radius: 999px;
+  padding: 5px 11px;
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+.start-help-chip.is-selected {
+  background: var(--accent, #6366f1);
+  border-color: var(--accent, #6366f1);
+  color: #fff;
 }
 .start-quick-input {
   width: 100%;
@@ -9877,52 +9882,23 @@ html.pocket-active .toast {
   outline: none;
   border-color: var(--accent, #6366f1);
 }
-
-.start-deep-panel {
-  width: 100%;
-  max-width: 420px;
-  margin: 0 auto 14px;
-  text-align: left;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.start-deep-label {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-secondary);
-  margin-top: 2px;
-}
-.start-chips-compact {
-  justify-content: flex-start;
-  gap: 6px;
-}
-.start-help-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.start-help-chip {
-  border: 1px solid var(--border, rgba(128, 128, 128, 0.28));
-  background: var(--bg-secondary, transparent);
-  color: var(--text-primary);
-  border-radius: 999px;
-  padding: 6px 11px;
-  font-size: 12.5px;
-  cursor: pointer;
-  transition: background 0.15s, border-color 0.15s, color 0.15s;
-}
-.start-help-chip.is-selected {
-  background: var(--accent, #6366f1);
-  border-color: var(--accent, #6366f1);
-  color: #fff;
-}
-.start-deep-actions {
+.start-help-links {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 8px;
-  margin-top: 2px;
+  padding: 0 2px;
+}
+.start-text-link {
+  border: none;
+  background: none;
+  padding: 4px 2px;
+  font-size: 12px;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.start-text-link:hover {
+  color: var(--text-primary);
+  text-decoration: underline;
 }
 .type-sheet-help {
   display: flex;

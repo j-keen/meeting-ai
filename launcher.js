@@ -1,8 +1,8 @@
-// launcher.js - Start screen (#launcherModal) with 3 modes:
-//   1. Auto (default) — start right away; AI detects lecture / meeting / 1:1 automatically
-//   2. Situation — pick a preset chip (강의 / 회의 / 1:1 대화 / custom / +)
-//   3. Deep Help — pick base situation + what AI should help with (goal chips + custom note)
-//                  with one-click "Save as preset" and link to full 5-step Deep Setup.
+// launcher.js - Minimal start screen (#launcherModal):
+//   1. Single chip row: [자동] [강의] [회의] [1:1 대화] [custom…] [+]
+//   2. One-line description + big Record button
+//   3. Collapsible "뭘 도와줄까요? (선택) ▾" drawer for deep help goals, custom request,
+//      saving as a preset, or opening full Deep Setup (attendees & files).
 
 import { state, emit } from './event-bus.js';
 import { t, getDateLocale, getAiLanguage } from './i18n.js';
@@ -17,7 +17,6 @@ import {
   getStartMode, setStartMode, startWithPreset,
   presetLabelFor, openPresetEditor, deleteCustomPreset,
 } from './quick-start.js';
-import { runMicQuickCheck } from './stt-cloud.js';
 import { escapeHtml } from './utils.js';
 
 const $ = (sel) => document.querySelector(sel);
@@ -77,22 +76,18 @@ export function showLauncherModal() {
   registerModalCloseHook?.('launcherModal', () => closeLauncher({ showIdle: true }));
   modal.hidden = false;
 
-  let mode = getStartMode(); // 'auto' | 'preset' | 'deep' (B1)
-  let selectedPreset = getStartPresetId();
-  let deepBaseId = 'auto';
+  // Remembered choice: 'auto' by default, or the last chosen situation/custom preset
+  let selected = getStartMode() === 'auto' ? 'auto' : getStartPresetId();
   const selectedGoals = new Set();
 
   const actions = $('#startChipActions');
   const hideActions = () => { if (actions) { actions.hidden = true; actions.innerHTML = ''; } };
 
-  const quickGoalInput = $('#startQuickGoalInput');
-  if (quickGoalInput) quickGoalInput.value = '';
-  const deepCustomInput = $('#startDeepCustomGoal');
-  if (deepCustomInput) deepCustomInput.value = '';
-  const micStatusEl = $('#startMicStatus');
-  if (micStatusEl) { micStatusEl.hidden = true; micStatusEl.textContent = ''; }
+  const drawer = $('#startHelpDrawer');
+  if (drawer) drawer.open = false;
+  const customInput = $('#startDeepCustomGoal');
+  if (customInput) customInput.value = '';
 
-  // Long-press a custom chip → inline 수정 / 삭제 row under the chips
   const showActions = (preset) => {
     if (!actions) return;
     actions.innerHTML = `
@@ -108,45 +103,40 @@ export function showLauncherModal() {
     actions.querySelector('[data-act="delete"]').onclick = async () => {
       hideActions();
       if (await deleteCustomPreset(preset)) {
-        if (selectedPreset === preset.id) selectedPreset = getStartPresetId();
-        if (deepBaseId === preset.id) deepBaseId = 'auto';
+        if (selected === preset.id) selected = 'auto';
         render();
       }
     };
     actions.querySelector('[data-act="close"]').onclick = hideActions;
   };
 
-  const selectPreset = (id, e) => {
-    selectedPreset = id;
-    setStartPresetId(id);
+  const select = (id, e) => {
+    selected = id;
+    if (id === 'auto') {
+      setStartMode('auto');
+    } else {
+      setStartMode('preset');
+      setStartPresetId(id);
+    }
     hideActions();
     render();
     if (e && e.detail === 0) $('#btnLauncherRecord')?.focus();
   };
 
-  function renderDeepBaseChips() {
-    const container = $('#startDeepBaseChips');
-    if (!container) return;
-    renderPresetChips(container, {
-      selectedId: deepBaseId,
-      onSelect: (id) => {
-        deepBaseId = id;
-        renderDeepBaseChips();
-      },
-    });
-    // Prepend Auto option for Deep Help base
-    const autoBtn = document.createElement('button');
-    autoBtn.type = 'button';
-    autoBtn.className = 'start-chip' + (deepBaseId === 'auto' ? ' is-selected' : '');
-    autoBtn.setAttribute('role', 'radio');
-    autoBtn.setAttribute('aria-checked', String(deepBaseId === 'auto'));
-    autoBtn.dataset.presetId = 'auto';
-    autoBtn.textContent = t('start.mode_auto_short');
-    autoBtn.addEventListener('click', () => {
-      deepBaseId = 'auto';
-      renderDeepBaseChips();
-    });
-    container.prepend(autoBtn);
+  function updateHelpSummary() {
+    const el = $('#startHelpSummaryText');
+    if (!el) return;
+    const lang = getAiLanguage() === 'ko' ? 'ko' : 'en';
+    const labels = HELP_GOALS.filter(g => selectedGoals.has(g.id)).map(g => g[lang].label);
+    const custom = customInput?.value?.trim();
+    if (custom) labels.push(custom.length > 16 ? custom.slice(0, 16) + '…' : custom);
+    if (!labels.length) {
+      el.textContent = t('start.help_drawer_label');
+    } else if (labels.length === 1) {
+      el.textContent = `${t('start.help_drawer_selected')}: ${labels[0]}`;
+    } else {
+      el.textContent = `${t('start.help_drawer_selected')}: ${labels[0]} +${labels.length - 1}`;
+    }
   }
 
   function renderHelpGoalChips() {
@@ -165,70 +155,62 @@ export function showLauncherModal() {
         if (selectedGoals.has(g.id)) selectedGoals.delete(g.id);
         else selectedGoals.add(g.id);
         renderHelpGoalChips();
+        updateHelpSummary();
       });
       container.appendChild(btn);
     });
   }
 
   function render() {
-    // 1. Mode tabs
-    modal.querySelectorAll('#startModeTabs .start-mode-tab').forEach((tab) => {
-      const isActive = tab.dataset.mode === mode;
-      tab.classList.toggle('is-active', isActive);
-      tab.setAttribute('aria-selected', String(isActive));
+    const chipsEl = $('#startPresetChips');
+    renderPresetChips(chipsEl, {
+      selectedId: selected,
+      onSelect: select,
+      onAdd: () => { closeLauncher(); openPromptBuilder(); },
+      onLongPress: showActions,
     });
-
-    const presetSec = $('#startPresetSection');
-    const deepSec = $('#startDeepSection');
-    const quickRow = $('#startQuickGoalRow');
-    const desc = $('#startPresetDesc');
-
-    if (presetSec) presetSec.hidden = mode !== 'preset';
-    if (deepSec) deepSec.hidden = mode !== 'deep';
-    if (quickRow) quickRow.hidden = mode === 'deep';
-
-    if (mode === 'auto') {
-      const autoP = findPreset('auto');
-      if (desc) desc.textContent = autoP?.description || t('start.mode_auto_desc');
-    } else if (mode === 'preset') {
-      renderPresetChips($('#startPresetChips'), {
-        selectedId: selectedPreset,
-        onSelect: selectPreset,
-        onAdd: () => { closeLauncher(); openPromptBuilder(); },
-        onLongPress: showActions,
-      });
-      const preset = findPreset(selectedPreset);
-      if (desc) desc.textContent = preset ? (preset.description || t('start.my_preset')) : '';
-    } else {
-      if (desc) desc.textContent = t('start.mode_deep_desc');
-      renderDeepBaseChips();
-      renderHelpGoalChips();
+    // Single chip row: prepend [자동] right in front of [강의] [회의] [1:1] [custom…] [+]
+    if (chipsEl) {
+      const autoBtn = document.createElement('button');
+      autoBtn.type = 'button';
+      const isAuto = selected === 'auto';
+      autoBtn.className = 'start-chip' + (isAuto ? ' is-selected' : '');
+      autoBtn.setAttribute('role', 'radio');
+      autoBtn.setAttribute('aria-checked', String(isAuto));
+      autoBtn.dataset.presetId = 'auto';
+      autoBtn.textContent = t('start.mode_auto_short');
+      autoBtn.title = '1';
+      autoBtn.addEventListener('click', (e) => select('auto', e));
+      chipsEl.prepend(autoBtn);
     }
+    const preset = findPreset(selected);
+    const desc = $('#startPresetDesc');
+    if (desc) desc.textContent = preset ? (preset.description || t('start.my_preset')) : '';
+    renderHelpGoalChips();
+    updateHelpSummary();
   }
 
-  // Bind mode tab clicks
-  modal.querySelectorAll('#startModeTabs .start-mode-tab').forEach((tab) => {
-    tab.onclick = () => {
-      const nextMode = tab.dataset.mode;
-      if (!nextMode || nextMode === mode) return;
-      mode = nextMode;
-      setStartMode(mode);
-      hideActions();
-      render();
+  if (customInput) {
+    customInput.oninput = updateHelpSummary;
+    customInput.onkeydown = (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        $('#btnLauncherRecord')?.click();
+      }
     };
-  });
+  }
 
-  // Save deep-help combination as a custom preset (B4)
+  // Save current combination as a custom preset
   const saveDeepBtn = $('#btnStartSaveDeepPreset');
   if (saveDeepBtn) {
     saveDeepBtn.onclick = async () => {
-      const customGoal = deepCustomInput?.value?.trim() || '';
+      const customGoal = customInput?.value?.trim() || '';
       if (selectedGoals.size === 0 && !customGoal) {
         showToast(t('start.deep_select_first'), 'warning');
         return;
       }
       const lang = getAiLanguage() === 'ko' ? 'ko' : 'en';
-      const basePreset = findPreset(deepBaseId) || findPreset('auto');
+      const basePreset = findPreset(selected) || findPreset('auto');
       const suggested = customGoal
         ? customGoal.slice(0, 20)
         : `${basePreset.name} · ${HELP_GOALS.filter(g => selectedGoals.has(g.id)).map(g => g[lang].label).slice(0, 2).join('/')}`;
@@ -252,14 +234,15 @@ export function showLauncherModal() {
         context: cfg.context,
       });
       emit('customTypes:change');
-      selectedPreset = saved.id;
+      selected = saved.id;
+      setStartMode('preset');
       setStartPresetId(saved.id);
       showToast(t('start.saved'), 'success');
       render();
     };
   }
 
-  // Link to full 5-step Deep Setup (Q3 A)
+  // Link to full 5-step Deep Setup (attendees & reference files)
   const openDeepSetupBtn = $('#btnStartOpenDeepSetup');
   if (openDeepSetupBtn) {
     openDeepSetupBtn.onclick = () => {
@@ -268,51 +251,15 @@ export function showLauncherModal() {
     };
   }
 
-  // Mini mic & 24kHz cloud STT check (B5)
-  const micCheckBtn = $('#btnStartMicCheck');
-  if (micCheckBtn) {
-    micCheckBtn.onclick = async () => {
-      micCheckBtn.disabled = true;
-      if (micStatusEl) {
-        micStatusEl.hidden = false;
-        micStatusEl.className = 'start-mic-status';
-        micStatusEl.textContent = t('start.mic_checking');
-      }
-      const res = await runMicQuickCheck();
-      micCheckBtn.disabled = false;
-      if (!micStatusEl) return;
-      if (!res.ok) {
-        micStatusEl.className = 'start-mic-status is-error';
-        micStatusEl.textContent = t('start.mic_check_fail', { reason: res.error || 'denied' });
-      } else {
-        const khz = (res.sampleRate / 1000).toFixed(1).replace(/\.0$/, '');
-        const levelTxt = res.peakLevel > 0.01 ? t('start.mic_signal_ok') : t('start.mic_signal_quiet');
-        const cloudTxt = res.cloudOk ? t('start.mic_cloud_ok') : t('start.mic_cloud_fallback');
-        micStatusEl.className = 'start-mic-status is-ok';
-        micStatusEl.textContent = t('start.mic_check_ok', { khz, level: levelTxt, cloud: cloudTxt });
-      }
-    };
-  }
-
   hideActions();
   render();
   renderRecent();
 
   $('#btnLauncherRecord').onclick = () => {
-    setStartMode(mode);
-    const quickGoal = quickGoalInput?.value?.trim() || '';
-    const deepGoal = deepCustomInput?.value?.trim() || '';
+    const customGoal = customInput?.value?.trim() || '';
+    const helpGoals = [...selectedGoals];
     closeLauncher();
-    if (mode === 'auto') {
-      startWithPreset('auto', quickGoal ? { customGoal: quickGoal } : {});
-    } else if (mode === 'preset') {
-      startWithPreset(selectedPreset, quickGoal ? { customGoal: quickGoal } : {});
-    } else {
-      startWithPreset(deepBaseId, {
-        helpGoals: [...selectedGoals],
-        customGoal: deepGoal,
-      });
-    }
+    startWithPreset(selected, { helpGoals, customGoal });
   };
   $('#btnStartHistory').onclick = () => {
     closeLauncher();
@@ -322,7 +269,7 @@ export function showLauncherModal() {
   };
   $('#btnStartSettings').onclick = () => { closeLauncher(); $('#btnSettings')?.click(); };
 
-  // Keyboard: 1-9 select a chip (in preset mode), Enter records, Esc closes (one handler at a time).
+  // Keyboard: 1-9 select a chip, Enter records, Esc closes (one handler at a time).
   if (keyHandler) document.removeEventListener('keydown', keyHandler);
   keyHandler = (e) => {
     if (modal.hidden) return;
@@ -331,9 +278,9 @@ export function showLauncherModal() {
     if (otherOpen) return;
     if (e.target.matches?.('input, textarea, select, [contenteditable]')) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
-    if (/^[1-9]$/.test(e.key) && mode === 'preset') {
+    if (/^[1-9]$/.test(e.key)) {
       const chip = $('#startPresetChips')?.querySelectorAll('.start-chip[data-preset-id]')[Number(e.key) - 1];
-      if (chip) { e.preventDefault(); selectPreset(chip.dataset.presetId); }
+      if (chip) { e.preventDefault(); select(chip.dataset.presetId); }
     } else if (e.key === 'Enter') {
       if (e.target.closest?.('button, a[href], summary, [role="button"]')) return;
       e.preventDefault();
