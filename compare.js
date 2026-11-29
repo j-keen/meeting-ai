@@ -7,6 +7,7 @@ import { analyzeTranscript, getDefaultPrompt } from './ai.js';
 import { isAiAvailable } from './gemini-api.js';
 import { saveSettings } from './storage.js';
 import { showToast, renderAnalysisInto } from './ui.js';
+import { escapeHtml } from './utils.js';
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -139,23 +140,23 @@ export async function runCompareAnalysis() {
 
   // Track individual completion for progress
   let aDone = false, bDone = false;
-  taskA.then(r => { aDone = true; if (!bDone) progress.textContent = t('compare.progress_a_done'); return r; });
-  taskB.then(r => { bDone = true; if (!aDone) progress.textContent = t('compare.progress_b_done'); return r; });
+  const wrappedA = taskA.then(r => { aDone = true; if (!bDone) progress.textContent = t('compare.progress_a_done'); return r; });
+  const wrappedB = taskB.then(r => { bDone = true; if (!aDone) progress.textContent = t('compare.progress_b_done'); return r; });
 
-  const results = await Promise.allSettled([taskA, taskB]);
+  const results = await Promise.allSettled([wrappedA, wrappedB]);
 
   if (results[0].status === 'fulfilled') {
     renderAnalysisInto(resultA, results[0].value);
     btnDefaultA.style.display = '';
   } else {
-    resultA.innerHTML = `<p class="text-muted">${t('compare.error')}: ${results[0].reason?.message || ''}</p>`;
+    resultA.innerHTML = `<p class="text-muted">${t('compare.error')}: ${escapeHtml(results[0].reason?.message || '')}</p>`;
   }
 
   if (results[1].status === 'fulfilled') {
     renderAnalysisInto(resultB, results[1].value);
     btnDefaultB.style.display = '';
   } else {
-    resultB.innerHTML = `<p class="text-muted">${t('compare.error')}: ${results[1].reason?.message || ''}</p>`;
+    resultB.innerHTML = `<p class="text-muted">${t('compare.error')}: ${escapeHtml(results[1].reason?.message || '')}</p>`;
   }
 
   progress.textContent = '';

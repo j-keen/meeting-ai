@@ -108,6 +108,8 @@ function setupDropzone() {
   });
 }
 
+let activeTranscribeAbort = null;
+
 async function transcribeAudio() {
   if (!selectedFile) return;
 
@@ -116,13 +118,20 @@ async function transcribeAudio() {
   $('#btnAudioTranscribe').disabled = true;
   $('#btnAudioCancel').disabled = true;
 
+  activeTranscribeAbort?.abort();
+  const controller = new AbortController();
+  activeTranscribeAbort = controller;
+
   try {
     const lang = $('#importAudioLang').value || 'ko';
-    const resp = await fetch(`/api/transcribe?language=${lang}`, {
+    const resp = await fetch(`/api/transcribe?language=${encodeURIComponent(lang)}`, {
       method: 'POST',
       body: selectedFile,
       headers: { 'Content-Type': selectedFile.type || 'audio/mpeg' },
+      signal: controller.signal,
     });
+
+    if (controller.signal.aborted) return;
 
     if (!resp.ok) {
       const errData = await resp.json().catch(() => ({}));
@@ -130,6 +139,7 @@ async function transcribeAudio() {
     }
 
     const data = await resp.json();
+    if (controller.signal.aborted) return;
     if (!data.lines || data.lines.length === 0) {
       showToast(t('import.no_speech'), 'warning');
       return;
@@ -142,14 +152,17 @@ async function transcribeAudio() {
       bookmarked: false,
     }));
 
+    activeTranscribeAbort = null;
     closeImportModal();
     emit('import:complete', { transcript, type: 'uploaded' });
     showToast(t('import.upload_success', { lines: transcript.length }), 'success');
   } catch (err) {
+    if (err?.name === 'AbortError' || controller.signal.aborted) return;
     showToast(t('import.transcribe_error') + ': ' + err.message, 'error');
   } finally {
+    if (activeTranscribeAbort === controller) activeTranscribeAbort = null;
     progress.hidden = true;
-    $('#btnAudioTranscribe').disabled = false;
+    $('#btnAudioTranscribe').disabled = !selectedFile;
     $('#btnAudioCancel').disabled = false;
   }
 }
@@ -174,6 +187,10 @@ export function openImportModal() {
 }
 
 function closeImportModal() {
+  if (activeTranscribeAbort) {
+    activeTranscribeAbort.abort();
+    activeTranscribeAbort = null;
+  }
   const modal = $('#importModal');
   if (modal) modal.hidden = true;
   selectedFile = null;

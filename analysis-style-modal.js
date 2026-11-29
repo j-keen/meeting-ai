@@ -2,7 +2,7 @@
 // Links to: preset selection, AI prompt adjustment, analysis history
 
 import { state, emit, on } from './event-bus.js';
-import { saveSettings, loadCustomTypes } from './storage.js';
+import { saveSettings, loadCustomTypes, deleteCustomType } from './storage.js';
 import { getPromptForType } from './ai.js';
 import { t, getDateLocale } from './i18n.js';
 import { confirmDialog } from './ui/dialogs.js';
@@ -113,11 +113,9 @@ function renderPresets() {
       delBtn.addEventListener('click', async (e) => {
         e.stopPropagation();
         if (await confirmDialog({ message: t('asm.confirm_delete'), confirmText: t('dialog.delete'), danger: true })) {
-          let allCustom = loadCustomTypes();
-          allCustom = allCustom.filter(c => c.id !== ct.id);
-          localStorage.setItem('meetingAI_customTypes', JSON.stringify(allCustom));
+          deleteCustomType(ct.id);
           if (state.settings.meetingPreset === ct.id) {
-             selectPreset('copilot'); // fallback
+            selectPreset('copilot'); // fallback
           }
           emit('customTypes:change');
         }

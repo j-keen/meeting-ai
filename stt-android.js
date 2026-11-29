@@ -172,13 +172,22 @@ export function createAndroidServiceEngine({
     if (!(st?.running && st.sessionId === sid)) giveUp(t('android.service_gap'), 'service');
   }
 
+  let subscribed = false;
+
   function subscribe() {
-    if (handles.length) return;
+    if (subscribed) return;
+    subscribed = true;
     const add = (name, fn) => {
       try {
         const h = plugin.addListener(name, fn);
         if (h && typeof h.remove === 'function') handles.push(h);
-        else if (h && typeof h.then === 'function') h.then((x) => x && handles.push(x)).catch(() => {});
+        else if (h && typeof h.then === 'function') {
+          h.then((x) => {
+            if (!x) return;
+            if (!subscribed) { try { x.remove(); } catch { /* ignore */ } }
+            else handles.push(x);
+          }).catch(() => {});
+        }
       } catch { /* listener API missing: pulls still work */ }
     };
     add('final', onFinalEvent);
@@ -188,6 +197,7 @@ export function createAndroidServiceEngine({
   }
 
   function unsubscribe() {
+    subscribed = false;
     const hs = handles;
     handles = [];
     hs.forEach((h) => { try { h.remove(); } catch { /* ignore */ } });
@@ -260,16 +270,23 @@ export function createAndroidServiceEngine({
     return importChain;
   }
 
+  let pendingSettle = null;
+
   /** Stop the service, then deliver its last lines and store its recording. */
-  async function settle() {
-    stopping++;
-    try {
-      await plugin.stop().catch(() => {});
-      await drain();
-      await importRuns();
-    } finally {
-      stopping--;
-    }
+  function settle() {
+    const p = (async () => {
+      stopping++;
+      try {
+        await plugin.stop().catch(() => {});
+        await drain();
+        await importRuns();
+      } finally {
+        stopping--;
+      }
+    })();
+    pendingSettle = p;
+    p.finally(() => { if (pendingSettle === p) pendingSettle = null; });
+    return p;
   }
 
   return {
@@ -326,11 +343,16 @@ export function createAndroidServiceEngine({
       paused = false;
       dead = false;
       connectedOnce = false;
-      startService().then(() => drain()).catch((err) => {
-        const code = /** @type {any} */ (err)?.code;
-        giveUp(code === 'background_start' ? t('android.service_denied') : t('stt.cloud_error', { message: err?.message || String(err) }),
-          code === 'mic_permission' ? 'permanent' : 'start');
-      });
+      const runResume = () => {
+        if (!active || paused) return;
+        startService().then(() => drain()).catch((err) => {
+          const code = /** @type {any} */ (err)?.code;
+          giveUp(code === 'background_start' ? t('android.service_denied') : t('stt.cloud_error', { message: err?.message || String(err) }),
+            code === 'mic_permission' ? 'permanent' : 'start');
+        });
+      };
+      if (pendingSettle) pendingSettle.then(runResume);
+      else runResume();
     },
 
     /** Page visible again: deliver what arrived while hidden, and check the service is alive. */

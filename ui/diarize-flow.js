@@ -374,10 +374,14 @@ function noteButton(id) {
   b.type = 'button';
   b.className = 'btn btn-xs btn-accent speaker-bar-note';
   b.textContent = t('diarize.regen_note');
-  b.onclick = () => {
+  b.onclick = async () => {
     b.disabled = true;
     b.textContent = t('diarize.note_running');
-    regenerateNoteForSavedMeeting(id);
+    const ran = await regenerateNoteForSavedMeeting(id);
+    if (!ran) {
+      b.disabled = false;
+      b.textContent = t('diarize.regen_note');
+    }
   };
   return b;
 }
@@ -456,8 +460,8 @@ export async function startViewerDiarize(id) {
 /** Write the final note (대화 노트 / 회의록) again for a stored meeting, using speaker names. */
 export async function regenerateNoteForSavedMeeting(id) {
   const meeting = getMeeting(id);
-  if (!meeting || running.has(id)) return;
-  if (!(meeting.transcript || []).length) return;
+  if (!meeting || running.has(id)) return false;
+  if (!(meeting.transcript || []).length) return false;
   running.add(id);
   const analysisEl = viewerShows(id) ? $('#viewerAnalysis') : null;
   const slot = $('#viewerSpeakerSlot');
@@ -512,4 +516,5 @@ export async function regenerateNoteForSavedMeeting(id) {
     if (state.meetingId === id) refreshPanelSpeakerBar();
     if (viewerShows(id)) emit('meeting:view', { id });
   }
+  return true;
 }

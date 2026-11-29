@@ -9,6 +9,7 @@ import { loadCategories, loadSettings, saveSettings } from './storage.js';
 import { sessionMaterialsBlock } from './session-materials.js';
 
 const $ = (sel) => document.querySelector(sel);
+let isSendingChat = false;
 
 const ALLOWED_EXTENSIONS = new Set([
   '.txt','.md','.csv','.json','.js','.ts','.py','.html','.css',
@@ -250,6 +251,9 @@ async function sendChatMessage(userText) {
   const contents = buildContents(userText);
   const tools = [{ function_declarations: FUNCTION_DECLARATIONS }];
 
+  if (isSendingChat) return;
+  isSendingChat = true;
+
   // Show typing indicator
   const container = $('#chatMessages');
   const typingEl = document.createElement('div');
@@ -257,6 +261,9 @@ async function sendChatMessage(userText) {
   typingEl.innerHTML = '<div class="chat-message-content"><span class="typing-dots"><span></span><span></span><span></span></span></div>';
   container.appendChild(typingEl);
   container.scrollTop = container.scrollHeight;
+
+  let streamEl = null;
+  let streamAttached = false;
 
   try {
     const body = {
@@ -266,21 +273,27 @@ async function sendChatMessage(userText) {
       generationConfig: { temperature: 0.5 }
     };
 
-    // Create streaming message element
+    // Prepare streaming message element (attach on first chunk so typing indicator stays visible)
     const empty = $('#chatEmpty');
     if (empty) empty.style.display = 'none';
     const tmpl = $('#tmplChatMessage');
-    const streamEl = tmpl.content.cloneNode(true).querySelector('.chat-message');
+    streamEl = tmpl.content.cloneNode(true).querySelector('.chat-message');
     streamEl.classList.add('model');
     const streamContent = streamEl.querySelector('.chat-message-content');
     streamContent.textContent = '';
 
-    typingEl.remove();
-    container.appendChild(streamEl);
+    const attachStreamEl = () => {
+      if (!streamAttached) {
+        typingEl.remove();
+        container.appendChild(streamEl);
+        streamAttached = true;
+      }
+    };
 
     let { text: fullText, parts } = await callGeminiGuarded(model, body, {
       category: 'chat',
       onStream: (chunk, fullSoFar) => {
+        attachStreamEl();
         streamContent.innerHTML = renderMarkdown(fullSoFar);
         container.scrollTop = container.scrollHeight;
       },
@@ -320,6 +333,7 @@ async function sendChatMessage(userText) {
       }, {
         category: 'chat',
         onStream: (chunk, fullSoFar) => {
+          attachStreamEl();
           streamContent.innerHTML = renderMarkdown(fullSoFar);
           container.scrollTop = container.scrollHeight;
         },
@@ -329,6 +343,7 @@ async function sendChatMessage(userText) {
     }
 
     if (fullText.trim()) {
+      attachStreamEl();
       // Finalize the streamed message
       streamEl.dataset.text = fullText;
       streamContent.innerHTML = renderMarkdown(fullText);
@@ -345,7 +360,8 @@ async function sendChatMessage(userText) {
     } else {
       // No text at all: drop the empty bubble. After a tool call the tool's own system line
       // ("메모가 추가되었습니다" etc.) is the visible confirmation.
-      streamEl.remove();
+      typingEl.remove();
+      streamEl?.remove();
       if (!hasFunctionCall) throw new Error('No response from AI');
     }
   } catch (err) {
@@ -354,6 +370,8 @@ async function sendChatMessage(userText) {
     const last = container.lastElementChild;
     if (last?.classList.contains('model') && !last.querySelector('.chat-message-content')?.textContent.trim()) last.remove();
     renderChatMessage('system', t('chat.error') + ': ' + err.message);
+  } finally {
+    isSendingChat = false;
   }
 }
 
@@ -673,31 +691,59 @@ export function renderChatMessage(role, text) {
 
 function handleRegenerate(messageEl) {
   // Don't regenerate if already waiting for response
-  if ($('.typing-indicator')) return;
+  if (isSendingChat || $('.typing-indicator')) return;
 
-  // Find last user message text from chatHistory
-  let lastUserText = null;
-  for (let i = state.chatHistory.length - 1; i >= 0; i--) {
+  const allMessages = Array.from($('#chatMessages').querySelectorAll('.chat-message'));
+  const domIdx = allMessages.indexOf(messageEl);
+  if (domIdx < 0) return;
+
+  // Map messageEl onto its rendered turn index (ignoring system bubbles)
+  let turnIdx = -1;
+  let count = 0;
+  for (let i = 0; i < allMessages.length; i++) {
+    const msg = allMessages[i];
+    if (msg.classList.contains('system')) continue;
+    if (i === domIdx) {
+      turnIdx = count;
+      break;
+    }
+    if (msg.classList.contains('user') || msg.classList.contains('model')) count++;
+  }
+
+  // Map rendered turn index to real chatHistory index (skipping tool markers)
+  let realIdx = -1;
+  if (turnIdx >= 0) {
+    let seen = 0;
+    for (let i = 0; i < state.chatHistory.length; i++) {
+      if (isToolMarker(state.chatHistory[i].text)) continue;
+      if (seen === turnIdx) { realIdx = i; break; }
+      seen++;
+    }
+  }
+
+  // Find the preceding user message for this model turn
+  let userText = null;
+  const searchFrom = realIdx >= 0 ? realIdx - 1 : state.chatHistory.length - 1;
+  for (let i = searchFrom; i >= 0; i--) {
     if (state.chatHistory[i].role === 'user') {
-      lastUserText = state.chatHistory[i].text;
+      userText = state.chatHistory[i].text;
       break;
     }
   }
-  if (!lastUserText) return;
+  if (!userText) return;
 
-  // Remove last model entry from chatHistory
-  for (let i = state.chatHistory.length - 1; i >= 0; i--) {
-    if (state.chatHistory[i].role === 'model') {
-      state.chatHistory.splice(i, 1);
-      break;
-    }
+  // Truncate chatHistory from this model turn onward
+  if (realIdx >= 0) {
+    state.chatHistory.splice(realIdx);
   }
 
-  // Remove DOM element
-  messageEl.remove();
+  // Remove this model bubble and any subsequent bubbles from DOM
+  for (let i = allMessages.length - 1; i >= domIdx; i--) {
+    allMessages[i].remove();
+  }
 
   // Re-send
-  sendChatMessage(lastUserText);
+  sendChatMessage(userText);
 }
 
 function handleEdit(messageEl) {

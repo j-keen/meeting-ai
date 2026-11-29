@@ -21,7 +21,9 @@ import {
   showToast, showCenterToast, showUndoToast, updateTranscriptLineUI, removeTranscriptLineUI,
   getAnalysisAsText,
   toggleTrashMode, isTrashMode, updateTrashBadge, refreshTrashView,
+  registerModalCloseHook,
 } from './ui.js';
+import { escapeHtml } from './utils.js';
 import { refreshHistoryGrid, refreshHistoryGridDebounced, resetHistorySort } from './history.js';
 import { initSettings, closeSettings, tryCloseSettings } from './settings.js';
 import { initChat, loadChatHistory, renderMarkdown, initFaq } from './chat.js';
@@ -246,8 +248,7 @@ function init() {
   });
 
   // End Meeting Modal events — save/cancel buttons are now created dynamically in recording.js
-  // Modal close button (X)
-  $('#endMeetingModal .modal-close').addEventListener('click', () => {
+  const closeEndMeetingModal = () => {
     if (state._editMode) {
       // Restore previous state when closing edit mode
       if (state._editPrevState) {
@@ -258,7 +259,10 @@ function init() {
       state._editMeetingId = null;
     }
     cancelEndMeeting();
-  });
+  };
+  registerModalCloseHook('endMeetingModal', closeEndMeetingModal);
+  // Modal close button (X)
+  $('#endMeetingModal .modal-close').addEventListener('click', closeEndMeetingModal);
 
   // Star rating clicks
   document.querySelectorAll('#endMeetingStars .star-btn').forEach(btn => {
@@ -577,6 +581,7 @@ function init() {
 
   // Meeting History
   $('#btnHistory').addEventListener('click', () => {
+    if (isTrashMode()) toggleTrashMode();
     resetHistorySort();
     refreshHistoryGrid();
     updateTrashBadge();
@@ -613,10 +618,12 @@ function init() {
     if (!line) return;
     state.transcript = state.transcript.filter(l => l.id !== id);
     removeTranscriptLineUI(id);
+    if (line.bookmarked) updateInboxBadge();
     const cb = () => {
       state.transcript.push(line);
       state.transcript.sort((a, b) => a.timestamp - b.timestamp);
       addTranscriptLine(line);
+      if (line.bookmarked) updateInboxBadge();
     };
     cb._undoLabel = t('trash.undo');
     showUndoToast(t('toast.line_deleted'), cb);
@@ -921,12 +928,17 @@ function closeLoadedMeeting() {
   if (!state.loadedMeetingId) return;
   const orig = state.loadedMeetingOriginal;
 
-  // Detect changes
+  // Detect changes (lengths + content snapshots for in-place edits)
+  const sameJson = (a, b) => {
+    try { return JSON.stringify(a || []) === JSON.stringify(b || []); } catch { return false; }
+  };
   const hasChanges =
-    (state.chatHistory || []).length !== (orig.chatHistory || []).length ||
-    (state.analysisHistory || []).length !== (orig.analysisHistory || []).length ||
-    (state.memos || []).length !== (orig.memos || []).length ||
-    (state.userInsights || []).length !== (orig.userInsights || []).length ||
+    !sameJson(state.transcript, orig.transcript) ||
+    !sameJson(state.memos, orig.memos) ||
+    !sameJson(state.attachedMaterials, orig.attachedMaterials) ||
+    !sameJson(state.chatHistory, orig.chatHistory) ||
+    !sameJson(state.analysisHistory, orig.analysisHistory) ||
+    !sameJson(state.userInsights, orig.userInsights) ||
     state.meetingTitle !== (orig.title || '');
 
   if (!hasChanges) {
@@ -940,6 +952,14 @@ function closeLoadedMeeting() {
 }
 
 // ===== Demo Data =====
+let demoTimerInterval = null;
+on('session:transition', ({ to }) => {
+  if (demoTimerInterval && (to === 'idle' || to === 'recording')) {
+    clearInterval(demoTimerInterval);
+    demoTimerInterval = null;
+  }
+});
+
 function demoUpdateTimer() {
   if (!state.meetingStartTime) return;
   const diff = Date.now() - state.meetingStartTime;
@@ -1086,7 +1106,8 @@ function loadDemoData() {
 
 
   demoUpdateTimer();
-  setInterval(demoUpdateTimer, 1000);
+  clearInterval(demoTimerInterval);
+  demoTimerInterval = setInterval(demoUpdateTimer, 1000);
 
   $('#meetingStatus').textContent = 'Demo Mode';
   showToast(t('demo.loaded'), 'success');
@@ -1390,7 +1411,7 @@ function startMinutesBlockEdit(blockEl, block, index, blocks, containerDiv) {
   });
 
   textarea.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') cancel();
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancel(); }
     if (e.key === 's' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); save(); }
   });
 
@@ -1602,7 +1623,7 @@ async function startMinutesGeneration({ closeSaveSheet = false } = {}) {
     content.innerHTML = `
       <div style="padding:24px;text-align:center;color:var(--danger);">
         <p style="font-size:14px;font-weight:600;">${t('end_meeting.minutes_error')}</p>
-        <p style="font-size:12px;color:var(--text-secondary);margin-top:8px;">${err.message}</p>
+        <p style="font-size:12px;color:var(--text-secondary);margin-top:8px;">${escapeHtml(err?.message || '')}</p>
       </div>
     `;
     // Re-enable toolbar
@@ -1630,20 +1651,17 @@ function initMinutesPreview() {
   const modal = $('#minutesPreviewModal');
   const content = $('#minutesPreviewContent');
 
-  // ── Close handler for above-save behavior ──
+  // ── Close handler for above-save behavior (X, Escape, backdrop) ──
+  registerModalCloseHook('minutesPreviewModal', () => {
+    modal.hidden = true;
+    onMinutesPreviewClose();
+  });
   const closeBtn = modal.querySelector('[data-close="minutesPreviewModal"]');
   closeBtn.addEventListener('click', (e) => {
     e.stopPropagation();
     modal.hidden = true;
     onMinutesPreviewClose();
   }, true);
-
-  modal.addEventListener('click', (e) => {
-    if (e.target === modal) {
-      // The generic handler will hide it, then we do our cleanup
-      requestAnimationFrame(() => onMinutesPreviewClose());
-    }
-  });
 
   // ── Regenerate button: confirm, keep the current version, regenerate on the heavy tier ──
   const regenBtn = $('#btnMinutesRegenerate');
@@ -1700,7 +1718,7 @@ function initMinutesPreview() {
       content.innerHTML = `
         <div style="padding:24px;text-align:center;color:var(--danger);">
           <p style="font-size:14px;font-weight:600;">${t('end_meeting.minutes_error')}</p>
-          <p style="font-size:12px;color:var(--text-secondary);margin-top:8px;">${err.message}</p>
+          <p style="font-size:12px;color:var(--text-secondary);margin-top:8px;">${escapeHtml(err?.message || '')}</p>
         </div>
       `;
       modal.querySelector('.minutes-preview-toolbar').querySelectorAll('button, select').forEach(btn => btn.disabled = false);
@@ -1867,6 +1885,7 @@ function initMinutesPreview() {
     // Apply
     overlay.querySelector('#btnApplyPrompt').addEventListener('click', () => {
       state.minutesPromptConfig = {
+        ...(state.minutesPromptConfig || {}),
         referenceDoc: overlay.querySelector('#promptReference').value.trim(),
         basePromptOverride: overlay.querySelector('#promptBaseOverride').value.trim(),
         userInstruction: overlay.querySelector('#promptInstruction').value.trim(),

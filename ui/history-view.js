@@ -7,6 +7,7 @@ import { t, getDateLocale, getLanguage } from '../i18n.js';
 import { getQuickPreset, localizePreset } from '../quick-presets.js';
 import { confirmDialog, promptDialog } from './dialogs.js';
 import { closeViewer } from '../ui.js';
+import { parseMarkdownBlocks } from './analysis.js';
 import { renderMarkdown } from '../chat.js';
 import { getLinkedMeetings, linkMeetings, unlinkMeetings, listMeetings as storageListMeetings, listDeletedMeetings, loadCustomTypes } from '../storage.js';
 import { formatTime, escapeHtml } from '../utils.js';
@@ -39,6 +40,13 @@ let viewerAbortController = null;
 let viewerMeetingList = [];
 let viewerCurrentIndex = -1;
 
+export function cleanupViewer() {
+  if (viewerAbortController) {
+    viewerAbortController.abort();
+    viewerAbortController = null;
+  }
+}
+
 function getSectionConfig() {
   return [
     { key: 'summary', icon: '\u{1F4DD}', title: t('card.summary') },
@@ -52,75 +60,6 @@ function getSectionConfig() {
 // Check if analysis uses the new markdown format
 function isMarkdownAnalysis(analysis) {
   return !!(analysis && analysis.markdown);
-}
-
-// Parse markdown into blocks for block-level editing
-function parseMarkdownBlocks(markdown) {
-  const lines = markdown.split('\n');
-  const blocks = [];
-  let currentBlock = null;
-
-  const flushBlock = () => {
-    if (currentBlock) {
-      currentBlock.raw = currentBlock.raw.replace(/\n+$/, '');
-      if (currentBlock.raw) blocks.push(currentBlock);
-      currentBlock = null;
-    }
-  };
-
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-
-    // Code block
-    if (line.startsWith('```')) {
-      flushBlock();
-      let codeRaw = line + '\n';
-      i++;
-      while (i < lines.length && !lines[i].startsWith('```')) {
-        codeRaw += lines[i] + '\n';
-        i++;
-      }
-      if (i < lines.length) codeRaw += lines[i];
-      blocks.push({ type: 'code', raw: codeRaw });
-      continue;
-    }
-
-    // Heading
-    if (/^#{2,4}\s/.test(line)) {
-      flushBlock();
-      blocks.push({ type: 'heading', raw: line });
-      continue;
-    }
-
-    // List item (unordered or ordered)
-    if (/^[-*]\s/.test(line) || /^\d+\.\s/.test(line)) {
-      const isOrdered = /^\d+\.\s/.test(line);
-      const listType = isOrdered ? 'ol' : 'ul';
-      if (currentBlock && currentBlock.type === listType) {
-        currentBlock.raw += '\n' + line;
-      } else {
-        flushBlock();
-        currentBlock = { type: listType, raw: line };
-      }
-      continue;
-    }
-
-    // Empty line
-    if (!line.trim()) {
-      flushBlock();
-      continue;
-    }
-
-    // Paragraph (merge consecutive non-empty lines)
-    if (currentBlock && currentBlock.type === 'paragraph') {
-      currentBlock.raw += '\n' + line;
-    } else {
-      flushBlock();
-      currentBlock = { type: 'paragraph', raw: line };
-    }
-  }
-  flushBlock();
-  return blocks;
 }
 
 // Render markdown analysis with block-level editing support (read-only for viewer)
@@ -666,7 +605,7 @@ export function renderMeetingViewer(meeting) {
     btnNext.disabled = viewerCurrentIndex < 0 || viewerCurrentIndex >= viewerMeetingList.length - 1;
     btnNext.title = t('viewer.next');
     btnNext.onclick = () => {
-      if (viewerCurrentIndex < viewerMeetingList.length - 1) {
+      if (viewerCurrentIndex >= 0 && viewerCurrentIndex < viewerMeetingList.length - 1) {
         emit('meeting:view', { id: viewerMeetingList[viewerCurrentIndex + 1] });
       }
     };
@@ -685,7 +624,7 @@ export function renderMeetingViewer(meeting) {
     if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
     if (e.key === 'ArrowLeft' && viewerCurrentIndex > 0) {
       emit('meeting:view', { id: viewerMeetingList[viewerCurrentIndex - 1] });
-    } else if (e.key === 'ArrowRight' && viewerCurrentIndex < viewerMeetingList.length - 1) {
+    } else if (e.key === 'ArrowRight' && viewerCurrentIndex >= 0 && viewerCurrentIndex < viewerMeetingList.length - 1) {
       emit('meeting:view', { id: viewerMeetingList[viewerCurrentIndex + 1] });
     }
   }, { signal: viewerAbortController.signal });
@@ -1405,14 +1344,20 @@ function renderTrashGrid(grid) {
 
 // ===== Audio Player for Viewer (P-5) =====
 async function renderViewerAudioPlayer(meeting, transcriptContainer) {
+  const signal = viewerAbortController?.signal;
+  if (!signal || signal.aborted) return;
   try {
     const { getRecordingParts, downloadRecordingFiles } = await import('../audio-recorder.js');
+    if (signal.aborted) return;
     const parts = await getRecordingParts(meeting.id);
-    if (!parts.length) return;
+    if (signal.aborted || !parts.length) return;
+
+    // Remove any stale player before appending
+    document.getElementById('viewerAudioPlayer')?.remove();
 
     // A session with pauses has several runs, each its own file: play them one after another.
     const urls = parts.map(p => URL.createObjectURL(p.blob));
-    viewerAbortController.signal.addEventListener('abort', () => urls.forEach(u => URL.revokeObjectURL(u)));
+    signal.addEventListener('abort', () => urls.forEach(u => URL.revokeObjectURL(u)));
     let partIdx = 0;
     const player = document.createElement('div');
     player.id = 'viewerAudioPlayer';

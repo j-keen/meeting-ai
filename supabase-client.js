@@ -4,6 +4,17 @@
   const SUPABASE_URL = 'https://redfpvmnvqzlkpasjuax.supabase.co';
   const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJlZGZwdm1udnF6bGtwYXNqdWF4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQxMDE0OTMsImV4cCI6MjA4OTY3NzQ5M30.KMsQ4qvypkJ-L1ILIQ6ZpIJJeuvZvqUI8W_4zA3p3TI';
 
+  if (!window.supabase || typeof window.supabase.createClient !== 'function') {
+    window._supabaseClient = null;
+    window.getSupabaseClient = function () { return null; };
+    window.isSupabaseConfigured = function () { return false; };
+    window.supabaseSignIn = async function () {};
+    window.supabaseSignOut = async function () {};
+    window.getSupabaseUser = async function () { return null; };
+    window.updateAuthUI = function () {};
+    return;
+  }
+
   // 1. Create client
   const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
     auth: {
@@ -89,7 +100,7 @@
     try {
       const parsed = new URL(url);
       if (parsed.protocol === 'http:' || parsed.protocol === 'https:') return parsed.href;
-    } catch (_) { /* invalid or non-http URL */ }
+    } catch { /* invalid or non-http URL */ }
     return '';
   }
   function updateAuthUI(user) {

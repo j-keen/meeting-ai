@@ -3,32 +3,50 @@
 // caller (meeting-session.js) re-acquires on visibilitychange.
 
 let sentinel = null;
+let wanted = false;
+let pendingAcquire = null;
 
 export function isSupported() {
   return 'wakeLock' in navigator;
 }
 
 export async function acquire() {
+  wanted = true;
   if (sentinel) return true;
   if (!isSupported()) return false;
-  try {
-    sentinel = await navigator.wakeLock.request('screen');
-    sentinel.addEventListener('release', () => { sentinel = null; });
-    return true;
-  } catch {
-    sentinel = null;
-    return false;
-  }
+  if (pendingAcquire) return pendingAcquire;
+  pendingAcquire = (async () => {
+    try {
+      const s = await navigator.wakeLock.request('screen');
+      if (!wanted) {
+        try { await s.release(); } catch { /* ignore */ }
+        return false;
+      }
+      sentinel = s;
+      s.addEventListener('release', () => {
+        if (sentinel === s) sentinel = null;
+      });
+      return true;
+    } catch {
+      sentinel = null;
+      return false;
+    } finally {
+      pendingAcquire = null;
+    }
+  })();
+  return pendingAcquire;
 }
 
 export async function release() {
-  if (!sentinel) return;
+  wanted = false;
+  const s = sentinel;
+  sentinel = null;
+  if (!s) return;
   try {
-    await sentinel.release();
+    await s.release();
   } catch {
     // ignore
   }
-  sentinel = null;
 }
 
 export function isHeld() {

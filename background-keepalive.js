@@ -46,6 +46,7 @@ export async function startKeepAlive({ title = 'Meeting AI' } = {}) {
       audioEl.style.display = 'none';
       document.body.appendChild(audioEl);
     }
+    await audioEl.play();
     if ('mediaSession' in navigator) {
       navigator.mediaSession.metadata = new MediaMetadata({ title, artist: 'Recording…' });
       navigator.mediaSession.playbackState = 'playing';
@@ -54,7 +55,6 @@ export async function startKeepAlive({ title = 'Meeting AI' } = {}) {
         try { navigator.mediaSession.setActionHandler(action, () => {}); } catch { /* unsupported action */ }
       }
     }
-    await audioEl.play();
     return true;
   } catch {
     return false;
@@ -67,6 +67,9 @@ export function stopKeepAlive() {
     if ('mediaSession' in navigator) {
       navigator.mediaSession.playbackState = 'none';
       navigator.mediaSession.metadata = null;
+      for (const action of ['pause', 'stop']) {
+        try { navigator.mediaSession.setActionHandler(action, null); } catch { /* unsupported action */ }
+      }
     }
   } catch { /* ignore */ }
 }

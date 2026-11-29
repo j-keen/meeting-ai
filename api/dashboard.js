@@ -20,7 +20,7 @@ export default async function handler(req, res) {
     token: process.env.KV_REST_API_TOKEN,
   });
 
-  const days = Math.min(parseInt(req.query.days) || 14, 90);
+  const days = Math.max(1, Math.min(parseInt(req.query.days, 10) || 14, 90));
 
   try {
     const results = [];
@@ -48,7 +48,12 @@ export default async function handler(req, res) {
     }
 
     const rlKeys = await kv.keys('rl:*').catch(() => []);
-    const data = JSON.stringify(results);
+    const data = JSON.stringify(results)
+      .replace(/</g, '\\u003c')
+      .replace(/>/g, '\\u003e')
+      .replace(/&/g, '\\u0026')
+      .replace(/\u2028/g, '\\u2028')
+      .replace(/\u2029/g, '\\u2029');
     const rlCount = rlKeys.length;
 
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
@@ -187,6 +192,7 @@ function renderHTML(dataJson, days, rlCount) {
 
 <script>
 const data = ${dataJson};
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // ─── 이벤트명 한글 매핑 ──────────────────────────────────────────────
 const eventMap = {
@@ -330,9 +336,9 @@ app.innerHTML = \`
               const info = eventMap[k] || { kr: k, why: '' };
               return \`<tr>
                 <td>
-                  <div class="event-kr">\${info.kr}</div>
-                  <div class="event-name">\${k}</div>
-                  \${info.why ? '<div class="event-why">' + info.why + '</div>' : ''}
+                  <div class="event-kr">\${esc(info.kr)}</div>
+                  <div class="event-name">\${esc(k)}</div>
+                  \${info.why ? '<div class="event-why">' + esc(info.why) + '</div>' : ''}
                 </td>
                 <td class="num \${v > 10 ? 'highlight' : ''}">\${v.toLocaleString()}</td>
               </tr>\`;
@@ -350,7 +356,7 @@ app.innerHTML = \`
       <div class="tags" style="margin-top: 8px;">
         \${sortedFeatures.map(([k, v]) => {
           const label = featureMap[k] || k;
-          return \`<div class="tag"><span class="tag-label">\${label}</span><span class="tag-count">\${v}</span></div>\`;
+          return \`<div class="tag"><span class="tag-label">\${esc(label)}</span><span class="tag-count">\${v}</span></div>\`;
         }).join('')}
         \${sortedFeatures.length === 0 ? '<div class="empty">아직 데이터가 없습니다</div>' : ''}
       </div>

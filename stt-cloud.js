@@ -234,12 +234,14 @@ export function createCloudEngine({ language = 'ko', model = CLOUD_STT_MODELS[0]
     if (ctx.audioWorklet && typeof ctx.audioWorklet.addModule === 'function') {
       try {
         await ctx.audioWorklet.addModule('./pcm-worklet.js');
+        if (!active || !ctx) return 'none';
         worklet = new AudioWorkletNode(ctx, 'pcm-capture', { numberOfInputs: 1, numberOfOutputs: 0, channelCount: 1 });
         worklet.port.onmessage = (e) => sendPcm(bytesToBase64(new Uint8Array(e.data)));
         source.connect(worklet);
         return 'worklet';
       } catch { /* fall back below */ }
     }
+    if (!active || !ctx) return 'none';
     processor = ctx.createScriptProcessor(4096, 1, 1);
     processor.onaudioprocess = (e) => sendPcm(floatToPcm16Base64(e.inputBuffer.getChannelData(0)));
     source.connect(processor);

@@ -9,7 +9,7 @@ import { escapeHtml } from './utils.js';
 import { analyzeTranscript, correctSentences, suggestTitleAndMetadata, generateFinalMinutes } from './ai.js';
 import { isAiAvailable } from './gemini-api.js';
 import {
-  saveMeeting, getMeeting, deleteMeeting,
+  saveMeeting, getMeeting, deleteMeeting, listMeetings,
   loadContacts, loadLocations, addLocation,
   getLocationFrequency, linkMeetings,
   loadCorrectionDict,
@@ -422,14 +422,16 @@ async function correctLines(lines, onProgress) {
         model: modelFor('correction'),
         correctionDict,
         domainHint,
-      }).catch(() => []);
-      batch.forEach(l => { l.corrChecked = true; });
-      for (const c of corrections) {
-        const line = batch[c.index];
-        if (!line || c.corrected === line.text) continue;
-        if (!line.originalText) line.originalText = line.text;
-        line.text = c.corrected;
-        updateTranscriptLineUI(line.id);
+      }).catch(() => null);
+      if (corrections !== null) {
+        batch.forEach(l => { l.corrChecked = true; });
+        for (const c of corrections) {
+          const line = batch[c.index];
+          if (!line || c.corrected === line.text) continue;
+          if (!line.originalText) line.originalText = line.text;
+          line.text = c.corrected;
+          updateTranscriptLineUI(line.id);
+        }
       }
       onProgress?.(++done, batches.length);
     }
@@ -462,6 +464,7 @@ export async function runAnalysis({ fresh = false } = {}) {
 
   isAnalyzing = true;
   state.analysisInFlight = true;
+  const mid = state.meetingId;
   if (state.currentAnalysis) {
     // Keep previous result visible, just dim it
     const container = document.querySelector('#aiSections');
@@ -536,7 +539,7 @@ export async function runAnalysis({ fresh = false } = {}) {
         description: state.meetingDescription || '',
       },
       onStream: (textSoFar) => {
-        if (!aiContainer) return;
+        if (state.meetingId !== mid || !aiContainer) return;
         if (!streamPreviewEl) {
           aiContainer.innerHTML = '';
           aiContainer.classList.remove('ai-updating');
@@ -550,12 +553,15 @@ export async function runAnalysis({ fresh = false } = {}) {
         } else {
           import('./chat.js').then(({ renderMarkdown }) => {
             _renderMd = renderMarkdown;
+            if (state.meetingId !== mid) return;
             streamPreviewEl.innerHTML = renderMarkdown(textSoFar);
             aiContainer.scrollTop = aiContainer.scrollHeight;
           });
         }
       },
     });
+
+    if (state.meetingId !== mid) return;
 
     // Clear corrections after they've been sent (one-shot)
     if (corrections.length > 0) {
@@ -1076,7 +1082,9 @@ function fetchAndCacheMetadata(force = false) {
 
   if (tagLoading) tagLoading.hidden = false;
 
+  const mid = state.meetingId;
   const spinnerTimeout = setTimeout(() => {
+    if (state.meetingId !== mid) return;
     if (tagLoading && !tagLoading.hidden) {
       tagLoading.innerHTML = `<span class="ai-suggestions-label ai-error">${t('end_meeting.tags_error')}</span>` +
         `<button class="ai-retry-btn" id="btnRetryTags">${t('end_meeting.retry')}</button>`;
@@ -1090,12 +1098,14 @@ function fetchAndCacheMetadata(force = false) {
 
   requestTitleAndMetadata(force).then(result => {
     clearTimeout(spinnerTimeout);
+    if (state.meetingId !== mid) return;
     if (tagLoading) tagLoading.hidden = true;
     if (!result) return;
     state.aiMetadataCached = result;
     applyAiMetadata(result);
   }).catch(() => {
     clearTimeout(spinnerTimeout);
+    if (state.meetingId !== mid) return;
     if (tagLoading) {
       tagLoading.hidden = false;
       tagLoading.innerHTML = `<span class="ai-suggestions-label ai-error">${t('end_meeting.tags_error')}</span>` +
@@ -1179,7 +1189,9 @@ function fetchAndCacheTitles(chipsEl, titleInput, suggestionsEl, force = false) 
   const oldRetry = suggestionsEl.querySelector('.ai-retry-btn');
   if (oldRetry) oldRetry.remove();
 
+  const mid = state.meetingId;
   requestTitleAndMetadata(force).then(result => {
+    if (state.meetingId !== mid) return;
     if (!result || !result.title) { suggestionsEl.hidden = true; return; }
     label.innerHTML = '';
     label.textContent = t('end_meeting.title_hint');
@@ -1193,6 +1205,7 @@ function fetchAndCacheTitles(chipsEl, titleInput, suggestionsEl, force = false) 
     renderTitleChips(state.aiTitleCached.titles, chipsEl, titleInput);
 
   }).catch(() => {
+    if (state.meetingId !== mid) return;
     label.classList.add('ai-error');
     label.innerHTML = '';
     label.textContent = t('end_meeting.title_error');
@@ -1306,7 +1319,7 @@ export function updateTagDropdown(query) {
   const q = query.toLowerCase().trim();
 
   // Collect all unique tags from saved meetings
-  const allMeetings = JSON.parse(localStorage.getItem('meetings') || '[]');
+  const allMeetings = listMeetings();
   const allTags = new Set();
   allMeetings.forEach(m => (m.tags || []).forEach(tag => allTags.add(tag)));
   // Remove already-selected tags
@@ -1556,6 +1569,7 @@ export function showSaveFooterWithMinutesReady(onViewMinutes) {
 }
 
 export async function generateFinalMeetingMinutes(template, promptConfig = {}) {
+  const mid = state.meetingId;
   showAnalysisSkeletons();
 
   const metadata = {
@@ -1591,6 +1605,7 @@ export async function generateFinalMeetingMinutes(template, promptConfig = {}) {
     speakers: state.speakers || [], // diarize: lines carry speaker ids
     metadata,
     onStream: (textSoFar) => {
+      if (state.meetingId !== mid) return;
       const target = previewContent || aiContainer;
       if (!target) return;
       if (!streamPreviewEl) {
@@ -1606,12 +1621,15 @@ export async function generateFinalMeetingMinutes(template, promptConfig = {}) {
       } else {
         import('./chat.js').then(({ renderMarkdown }) => {
           _renderMd = renderMarkdown;
+          if (state.meetingId !== mid) return;
           streamPreviewEl.innerHTML = renderMarkdown(textSoFar);
           target.scrollTop = target.scrollHeight;
         });
       }
     },
   });
+
+  if (state.meetingId !== mid) return;
 
   state.currentAnalysis = result;
   result.transcriptLength = state.transcript.length;

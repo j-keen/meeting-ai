@@ -108,6 +108,7 @@ vi.mock('../ui.js', () => ({
   isTrashMode: vi.fn(),
   updateTrashBadge: vi.fn(),
   refreshTrashView: vi.fn(),
+  registerModalCloseHook: vi.fn(),
 }));
 vi.mock('../settings.js', () => ({
   initSettings: vi.fn(),

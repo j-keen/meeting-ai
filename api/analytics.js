@@ -50,9 +50,10 @@ export default async function handler(req, res) {
       return res.status(400).json({ error: `Max ${MAX_EVENTS_PER_BATCH} events per batch` });
     }
 
-    // 이벤트 크기 검증
+    // 이벤트 크기 및 키 형식 검증
+    const SAFE_KEY_RE = /^[a-zA-Z0-9_.:-]{1,64}$/;
     const validEvents = events.filter(e =>
-      e && typeof e.evt === 'string' && JSON.stringify(e).length <= MAX_EVENT_SIZE
+      e && typeof e.evt === 'string' && SAFE_KEY_RE.test(e.evt) && JSON.stringify(e).length <= MAX_EVENT_SIZE
     );
 
     if (validEvents.length === 0) {
@@ -77,13 +78,13 @@ export default async function handler(req, res) {
       }
 
       // 기능별 사용량 (프리셋, 포맷 등)
-      if (event.props?.preset) {
+      if (typeof event.props?.preset === 'string' && SAFE_KEY_RE.test(event.props.preset)) {
         pipeline.hincrby(`analytics:features:${dateKey}`, `preset:${event.props.preset}`, 1);
       }
-      if (event.props?.format) {
+      if (typeof event.props?.format === 'string' && SAFE_KEY_RE.test(event.props.format)) {
         pipeline.hincrby(`analytics:features:${dateKey}`, `format:${event.props.format}`, 1);
       }
-      if (event.props?.device) {
+      if (typeof event.props?.device === 'string' && SAFE_KEY_RE.test(event.props.device)) {
         pipeline.hincrby(`analytics:features:${dateKey}`, `device:${event.props.device}`, 1);
       }
     }

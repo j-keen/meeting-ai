@@ -132,6 +132,9 @@ export function cleanWhisperText(raw) {
   return text;
 }
 
+let nextJobId = 0;
+const activeJobIds = new Set();
+
 export function createWhisperEngine({ language, modelId, chunkSeconds = 8 } = {}) {
   let w = null;
   let audioContext = null;
@@ -145,8 +148,7 @@ export function createWhisperEngine({ language, modelId, chunkSeconds = 8 } = {}
   let inFlight = false;
   let paused = false;
   let stopped = false;
-  let transcribeId = 0;
-  let pendingResponses = 0;
+  const pendingJobIds = new Set();
   let onInterimCb = null, onFinalCb = null, onErrorCb = null, onFatalErrorCb = null;
 
   function concatBuffers() {
@@ -171,9 +173,10 @@ export function createWhisperEngine({ language, modelId, chunkSeconds = 8 } = {}
     // that held less than 300 ms of speech-level audio.
     if (!hadSpeech) return;
     inFlight = true;
-    pendingResponses++;
+    const id = ++nextJobId;
+    pendingJobIds.add(id);
+    activeJobIds.add(id);
     onInterimCb?.(t('stt.whisper_transcribing'));
-    const id = ++transcribeId;
     w.postMessage({ type: 'transcribe', id, audio, language: toWhisperLang(language) });
   }
 
@@ -191,7 +194,7 @@ export function createWhisperEngine({ language, modelId, chunkSeconds = 8 } = {}
   }
 
   function handleAudioProcess(e) {
-    if (paused) return;
+    if (paused || stopped || !audioContext) return;
     const input = e.inputBuffer.getChannelData(0);
     const resampled = resampleTo16k(input, audioContext.sampleRate);
     buffers.push(resampled);
@@ -211,8 +214,25 @@ export function createWhisperEngine({ language, modelId, chunkSeconds = 8 } = {}
   function handleWorkerMessage(e) {
     const msg = e.data;
     if (msg.type !== 'result' && msg.type !== 'error') return;
-    inFlight = false;
-    pendingResponses = Math.max(0, pendingResponses - 1);
+    if (msg.id != null) {
+      if (pendingJobIds.has(msg.id)) {
+        pendingJobIds.delete(msg.id);
+        activeJobIds.delete(msg.id);
+      } else if (stopped || activeJobIds.has(msg.id)) {
+        // Result belongs to another engine instance on the shared singleton worker.
+        return;
+      }
+    } else if (stopped && pendingJobIds.size === 0) {
+      return;
+    } else if (pendingJobIds.size > 0) {
+      // Legacy/untagged error without id: clear one pending job
+      const firstId = pendingJobIds.values().next().value;
+      if (firstId !== undefined) {
+        pendingJobIds.delete(firstId);
+        activeJobIds.delete(firstId);
+      }
+    }
+    inFlight = pendingJobIds.size > 0;
     if (msg.type === 'result') {
       const text = cleanWhisperText(msg.text);
       if (text) onFinalCb?.(text);
@@ -220,7 +240,7 @@ export function createWhisperEngine({ language, modelId, chunkSeconds = 8 } = {}
       onErrorCb?.(msg.message);
     }
     if (stopped) {
-      if (pendingResponses === 0) w?.removeEventListener('message', handleWorkerMessage);
+      if (pendingJobIds.size === 0) w?.removeEventListener('message', handleWorkerMessage);
       return;
     }
     maybeFlush();
@@ -244,6 +264,11 @@ export function createWhisperEngine({ language, modelId, chunkSeconds = 8 } = {}
         onError(err?.name === 'NotFoundError' ? t('stt.mic_not_found') : t('stt.mic_permission_denied_detail'));
         return { started: false };
       }
+      if (stopped) {
+        try { stream?.getTracks().forEach((tr) => tr.stop()); } catch { /* ignore */ }
+        stream = null;
+        return { started: false };
+      }
 
       w = getWorker();
       w.addEventListener('message', handleWorkerMessage);
@@ -252,9 +277,15 @@ export function createWhisperEngine({ language, modelId, chunkSeconds = 8 } = {}
         await requestLoad(w, modelId, () => {});
       } catch {
         w.removeEventListener('message', handleWorkerMessage);
-        stream.getTracks().forEach((tr) => tr.stop());
+        try { stream?.getTracks().forEach((tr) => tr.stop()); } catch { /* ignore */ }
         stream = null;
         onFatalErrorCb?.('whisper');
+        return { started: false };
+      }
+      if (stopped || !stream) {
+        w.removeEventListener('message', handleWorkerMessage);
+        try { stream?.getTracks().forEach((tr) => tr.stop()); } catch { /* ignore */ }
+        stream = null;
         return { started: false };
       }
 
@@ -283,11 +314,14 @@ export function createWhisperEngine({ language, modelId, chunkSeconds = 8 } = {}
     stop() {
       stopped = true;
       if (bufferedSamples > 0 && w) sendCurrentBuffer();
-      try { processorNode?.disconnect(); } catch { /* ignore */ }
+      if (processorNode) {
+        try { processorNode.onaudioprocess = null; } catch { /* ignore */ }
+        try { processorNode.disconnect(); } catch { /* ignore */ }
+      }
       try { sourceNode?.disconnect(); } catch { /* ignore */ }
       try { audioContext?.close(); } catch { /* ignore */ }
       try { stream?.getTracks().forEach((tr) => tr.stop()); } catch { /* ignore */ }
-      if (pendingResponses === 0) w?.removeEventListener('message', handleWorkerMessage);
+      if (pendingJobIds.size === 0) w?.removeEventListener('message', handleWorkerMessage);
       audioContext = null;
       sourceNode = null;
       processorNode = null;

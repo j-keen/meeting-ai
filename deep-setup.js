@@ -299,12 +299,15 @@ function buildContents(userText, isAutoFire = false) {
     });
   });
 
-  if (userText) {
+  if (userText && stepHistories[4]?.[stepHistories[4].length - 1]?.text !== userText) {
     contents.push({ role: 'user', parts: [{ text: userText }] });
   }
 
   return contents;
 }
+
+let streamAbortController = null;
+let autoAdvanceTimer = null;
 
 async function sendMessage(text, isAutoFire = false) {
   if (isStreaming) return;
@@ -327,6 +330,9 @@ async function sendMessage(text, isAutoFire = false) {
   }
 
   isStreaming = true;
+  streamAbortController?.abort();
+  const controller = new AbortController();
+  streamAbortController = controller;
   const sendBtn = $('#btnDsSend4');
   if (sendBtn) sendBtn.disabled = true;
 
@@ -360,12 +366,15 @@ async function sendMessage(text, isAutoFire = false) {
 
     const { text: fullText } = await callGeminiGuarded(MODEL, body, {
       category: 'prep',
+      signal: controller.signal,
       onStream: (chunk, fullSoFar) => {
+        if (controller.signal.aborted) return;
         streamContent.innerHTML = renderMarkdown(fullSoFar);
         container.scrollTop = container.scrollHeight;
       },
     });
 
+    if (controller.signal.aborted) return;
     streamContent.innerHTML = renderMarkdown(fullText);
     container.scrollTop = container.scrollHeight;
     stepHistories[4].push({ role: 'model', text: fullText });
@@ -378,20 +387,24 @@ async function sendMessage(text, isAutoFire = false) {
       if (nextBtn) nextBtn.disabled = false;
 
       // Auto-advance after a short delay
-      setTimeout(() => {
-        if (currentStep === 4) {
+      clearTimeout(autoAdvanceTimer);
+      autoAdvanceTimer = setTimeout(() => {
+        if (!controller.signal.aborted && currentStep === 4) {
           goToStep(5);
         }
       }, 800);
     }
   } catch (err) {
     if (typingEl?.parentNode) typingEl.remove();
-    if (err.name !== 'AbortError') {
+    if (err.name !== 'AbortError' && !controller.signal.aborted) {
       addAiMessage(`<p style="color:var(--danger)">${escapeHtml(err.message)}</p>`);
     }
   } finally {
-    isStreaming = false;
-    if (sendBtn) sendBtn.disabled = false;
+    if (streamAbortController === controller) {
+      streamAbortController = null;
+      isStreaming = false;
+      if (sendBtn) sendBtn.disabled = false;
+    }
   }
 }
 
@@ -479,12 +492,6 @@ function bindStep1Events() {
       updateDsLocationDropdown(locInput.value.trim());
       locDropdown.hidden = false;
     });
-    // Close on outside click
-    document.addEventListener('click', (e) => {
-      if (!e.target.closest('.ds-location-select-wrapper')) {
-        locDropdown.hidden = true;
-      }
-    });
   }
 
   // === Participant search dropdown ===
@@ -508,11 +515,6 @@ function bindStep1Events() {
         selectedAttendees.pop();
         renderSelectedBadges();
         updateDsParticipantDropdown('');
-      }
-    });
-    document.addEventListener('click', (e) => {
-      if (!e.target.closest('.ds-participant-search-wrapper')) {
-        pDropdown.hidden = true;
       }
     });
   }
@@ -816,7 +818,7 @@ function renderRefList(query, typeFilter) {
     const checked = selectedReferences.some(r => r.id === m.id);
     const date = m.createdAt ? new Date(m.createdAt).toLocaleDateString() : '';
     const preset = m.preset || 'copilot';
-    const participants = (m.participants || []).slice(0, 3).join(', ');
+    const participants = (m.participants || []).slice(0, 3).map(p => typeof p === 'string' ? p : (p?.name || '')).filter(Boolean).join(', ');
     const truncParticipants = participants.length > 40 ? participants.slice(0, 40) + '...' : participants;
     let summary = '';
     if (m.analysisHistory?.length) {
@@ -1150,6 +1152,12 @@ function renderSummary() {
 
 // ===== Modal Control =====
 function closeModal() {
+  clearTimeout(autoAdvanceTimer);
+  autoAdvanceTimer = null;
+  if (streamAbortController) {
+    streamAbortController.abort();
+    streamAbortController = null;
+  }
   const modal = $('#deepSetupModal');
   if (modal) modal.hidden = true;
   isStreaming = false;
@@ -1158,11 +1166,12 @@ function closeModal() {
 function handleStart() {
   // Create bidirectional links for reference meetings
   // We'll emit the meetingId later; for now store reference IDs
+  const s4 = stepResults[4] || {};
   const config = {
-    ...(stepResults[3] || {}),
+    ...s4,
     datetime: meetingDatetime,
     location: meetingLocation,
-    description: meetingDescription,
+    description: meetingDescription || s4.description || '',
     attendees: selectedAttendees,
     referenceIds: selectedReferences.map(r => r.id),
     referenceAnalysis: selectedReferences.map(r => getLastAnalysisText(r)).filter(Boolean).join('\n\n---\n\n') || null,
@@ -1192,6 +1201,14 @@ function handleSavePreset() {
 export function openDeepSetup() {
   const modal = $('#deepSetupModal');
   if (!modal) return;
+
+  clearTimeout(autoAdvanceTimer);
+  autoAdvanceTimer = null;
+  if (streamAbortController) {
+    streamAbortController.abort();
+    streamAbortController = null;
+  }
+  isStreaming = false;
 
   // Reset
   currentStep = 1;
@@ -1289,6 +1306,17 @@ export function initDeepSetup() {
     const closeBtn = modal.querySelector('.modal-close, .ds-close');
     if (closeBtn) closeBtn.addEventListener('click', closeModal);
   }
+
+  document.addEventListener('click', (e) => {
+    const locDropdown = $('#dsLocationDropdown');
+    if (locDropdown && !e.target.closest('.ds-location-select-wrapper')) {
+      locDropdown.hidden = true;
+    }
+    const pDropdown = $('#dsParticipantDropdown');
+    if (pDropdown && !e.target.closest('.ds-participant-search-wrapper')) {
+      pDropdown.hidden = true;
+    }
+  });
 
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {

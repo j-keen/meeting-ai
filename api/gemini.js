@@ -109,7 +109,7 @@ export default async function handler(req, res) {
     });
 
     if (!response.ok) {
-      const data = await response.json();
+      const data = await response.json().catch(() => ({ error: response.statusText || 'Upstream error' }));
       return res.status(response.status).json(data);
     }
 

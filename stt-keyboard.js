@@ -51,6 +51,8 @@ export function createKeyboardEngine({ commitIdleMs = 2500 } = {}) {
       onInterimCb = onInterim;
 
       bar.hidden = false;
+      textarea.disabled = false;
+      sendBtn.disabled = false;
       document.body.classList.add('kb-stt-active');
       textarea.focus();
       onAudioStart?.();
@@ -106,6 +108,8 @@ export function createKeyboardEngine({ commitIdleMs = 2500 } = {}) {
       textarea.removeEventListener('input', handleInput);
       textarea.removeEventListener('keydown', handleKeydown);
       sendBtn?.removeEventListener('click', handleClick);
+      textarea.disabled = false;
+      if (sendBtn) sendBtn.disabled = false;
       textarea.blur();
       if (bar) bar.hidden = true;
       document.body.classList.remove('kb-stt-active');

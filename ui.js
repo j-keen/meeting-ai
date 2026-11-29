@@ -2,6 +2,7 @@
 
 import { state, emit } from './event-bus.js';
 import { t } from './i18n.js';
+import { cleanupViewer } from './ui/history-view.js';
 
 // ===== Re-exports from sub-modules =====
 export { showToast, showCenterToast, showWhisperToast, showUndoToast } from './ui/toast.js';
@@ -230,8 +231,9 @@ export function initPanelTabs() {
     indicator.style.transform = `translateX(${indicatorOffset + indicatorDelta}%)`;
   }, { passive: false });
 
-  mainContent.addEventListener('touchend', () => {
+  const finishSwipe = () => {
     if (window.innerWidth > 768 || !isSwiping) return;
+    isSwiping = false;
     // Restore transitions
     panels.forEach(p => p.classList.remove('swiping'));
     indicator.style.transition = '';
@@ -245,7 +247,10 @@ export function initPanelTabs() {
       // Snap back
       switchToPanel(currentIndex);
     }
-  }, { passive: true });
+    touchDeltaX = 0;
+  };
+  mainContent.addEventListener('touchend', finishSwipe, { passive: true });
+  mainContent.addEventListener('touchcancel', finishSwipe, { passive: true });
 
   // Initialize position without animation
   switchToPanel(0, false);
@@ -420,9 +425,19 @@ export function initHeaderOverflow() {
  * it came from 최근 (origin "launcher"), otherwise the 회의 기록 list when it was opened from
  * that list (origin "history") or when `toList`.
  */
+const modalCloseHooks = new Map();
+
+/** Register a custom close handler for a modal ID (called by closeModal / Escape / backdrop). */
+export function registerModalCloseHook(modalId, fn) {
+  if (modalId && typeof fn === 'function') modalCloseHooks.set(modalId, fn);
+}
+
 export function closeViewer({ toList = false } = {}) {
   const viewer = document.getElementById('viewerModal');
   if (!viewer) return;
+  // Pause any playing audio and abort viewer listeners / blob URLs
+  viewer.querySelectorAll('audio').forEach(a => { try { a.pause(); } catch { /* ignore */ } });
+  cleanupViewer();
   const origin = viewer.dataset.origin;
   viewer.hidden = true;
   delete viewer.dataset.origin;
@@ -441,6 +456,11 @@ export function closeViewer({ toList = false } = {}) {
 export function closeModal(modal) {
   if (!modal) return;
   if (modal.id === 'viewerModal') { closeViewer(); return; }
+  const hook = modal.id ? modalCloseHooks.get(modal.id) : null;
+  if (hook) {
+    hook(modal);
+    return;
+  }
   modal.hidden = true;
   if (modal.id === 'historyModal' && modal.dataset.origin === 'launcher') {
     delete modal.dataset.origin;
@@ -487,10 +507,16 @@ export function initKeyboardShortcuts() {
         closeViewer();
         return;
       }
-      // If any modal is open, close it first and stop
-      const openModals = document.querySelectorAll('.modal-overlay:not([hidden])');
+      // If any modal is open, close only the topmost one and stop
+      const openModals = Array.from(document.querySelectorAll('.modal-overlay:not([hidden])'));
       if (openModals.length > 0) {
-        openModals.forEach(m => closeModal(m));
+        let topModal = openModals[openModals.length - 1];
+        let maxZ = -Infinity;
+        for (const m of openModals) {
+          const z = parseInt(getComputedStyle(m).zIndex, 10) || 0;
+          if (z >= maxZ) { maxZ = z; topModal = m; }
+        }
+        closeModal(topModal);
         return;
       }
       $('#contextPopup').hidden = true;

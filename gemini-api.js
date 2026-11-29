@@ -154,8 +154,27 @@ function _releaseSemaphore() {
 // ─── 429 지수 백오프 재시도 ──────────────────────────────────────────────────
 const MAX_RETRIES = 3;
 
-function _sleep(ms) {
-  return new Promise(resolve => setTimeout(resolve, ms));
+function _sleep(ms, signal) {
+  if (!signal) return new Promise(resolve => setTimeout(resolve, ms));
+  if (signal.aborted) {
+    const err = new Error('The operation was aborted.');
+    err.name = 'AbortError';
+    return Promise.reject(err);
+  }
+  return new Promise((resolve, reject) => {
+    let timer = null;
+    const onAbort = () => {
+      clearTimeout(timer);
+      const err = new Error('The operation was aborted.');
+      err.name = 'AbortError';
+      reject(err);
+    };
+    timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
 }
 
 // 지터(jitter) 포함 대기 시간 계산: baseMs * 2^attempt + 랜덤 0~1000ms
@@ -194,7 +213,7 @@ export async function checkProxyAvailable() {
   ]);
   _probeComplete = true;
   emit('ai:probed');
-  return _proxyAvailable;
+  return isProxyAvailable();
 }
 
 /** Whether checkProxyAvailable() has finished at least once (status UI shows "checking" until then). */
@@ -341,7 +360,7 @@ async function _request(target, model, body, { stream = false, onChunk, signal, 
     if (res.status === 429 && attempt < maxRetries) {
       const retryAfter = parseFloat(res.headers.get('Retry-After')) || 0;
       console.warn(`[gemini-api] 429 rate limit${stream ? ' (stream)' : ''}, retry ${attempt + 1}/${maxRetries} after ${retryAfter || 'backoff'}s`);
-      await _sleep(_backoffDelay(attempt, retryAfter));
+      await _sleep(_backoffDelay(attempt, retryAfter), signal);
       continue;
     }
 
@@ -471,7 +490,7 @@ export async function callGeminiGuarded(model, body, { category, onStream, signa
   // 4. 실제 API 호출
   const { result, target } = onStream
     ? await _dispatch(model, body, { stream: true, onChunk: onStream, signal })
-    : await _dispatch(model, body, { stream: false });
+    : await _dispatch(model, body, { stream: false, signal });
 
   // 5. 성공 시 사용량 증가 — proxy(공유 쿼터)를 실제로 사용했을 때만
   if (!directOnly && target === 'proxy') {

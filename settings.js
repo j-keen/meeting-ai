@@ -12,6 +12,7 @@ import {
 import { getDefaultPrompt, getPromptForType } from './ai.js';
 import { t, setLanguage, setAiLanguage, getDefaultChatPresets as getDefaultChatPresetsFor } from './i18n.js';
 import { confirmDialog, promptDialog } from './ui/dialogs.js';
+import { registerModalCloseHook } from './ui.js';
 import { setProvider } from './gemini-api.js';
 import { ocrBusinessCard } from './meeting-prep.js';
 import { setAnalyticsOptOut, isAnalyticsEnabled } from './analytics.js';
@@ -665,6 +666,8 @@ function saveAllSettings() {
     aiLanguage: s.aiLanguage,
     language: s.language,
     customPrompt: s.customPrompt,
+    meetingPreset: s.meetingPreset,
+    meetingContext: s.meetingContext,
     chatSystemPrompt: s.chatSystemPrompt,
     userProfile: s.userProfile,
     welcomeDismissed: s.welcomeDismissed,
@@ -760,10 +763,24 @@ function applySettingsToForm() {
   $('#selectAiLanguage').value = s.aiLanguage;
   $('#selectLanguage').value = s.language;
 
-  // No per-type prompt editor needed (presets are card-based now)
-  // Refresh custom preset list when settings form is opened
+  // Refresh custom preset list & built-in preset cards when settings form is opened/reverted
+  document.querySelectorAll('#presetCards .preset-card').forEach(card => {
+    card.classList.toggle('selected', card.dataset.preset === (s.meetingPreset || 'copilot'));
+  });
   refreshCustomPresetList();
   $('#textChatPrompt').value = s.chatSystemPrompt;
+
+  // Audio recording controls
+  const audioCheck = $('#checkAudioRecording');
+  if (audioCheck) audioCheck.checked = s.audioRecording !== false;
+  const retentionRow = $('#audioRetentionRow');
+  if (retentionRow) retentionRow.style.display = s.audioRecording !== false ? '' : 'none';
+  const retentionSelect = $('#selectAudioRetention');
+  if (retentionSelect) retentionSelect.value = String(s.audioRetentionDays ?? 7);
+  const autoDownloadRow = $('#audioAutoDownloadRow');
+  if (autoDownloadRow) autoDownloadRow.style.display = s.audioRecording !== false ? '' : 'none';
+  const autoDownloadCheck = $('#checkAudioAutoDownload');
+  if (autoDownloadCheck) autoDownloadCheck.checked = !!s.audioAutoDownload;
 
   renderChatPresets();
 
@@ -962,9 +979,10 @@ function renderChatPresets() {
     const item = document.createElement('div');
     item.className = 'chat-preset-item';
 
+    let currentText = text;
     const span = document.createElement('span');
     span.className = 'preset-text';
-    span.textContent = text;
+    span.textContent = currentText;
     span.contentEditable = false;
 
     // Edit on click
@@ -975,18 +993,19 @@ function renderChatPresets() {
     span.addEventListener('blur', () => {
       span.contentEditable = false;
       const newText = span.textContent.trim();
-      if (newText && newText !== text) {
+      if (newText && newText !== currentText) {
         if (!state.settings.chatPresets) state.settings.chatPresets = getDefaultChatPresets();
         state.settings.chatPresets[idx] = newText;
+        currentText = newText;
         markDirty();
         highlightField($('#chatPresetsList'));
       } else if (!newText) {
-        span.textContent = text;
+        span.textContent = currentText;
       }
     });
     span.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') { e.preventDefault(); span.blur(); }
-      if (e.key === 'Escape') { span.textContent = text; span.blur(); }
+      if (e.key === 'Escape') { e.stopPropagation(); span.textContent = currentText; span.blur(); }
     });
 
     const delBtn = document.createElement('button');
@@ -1163,8 +1182,10 @@ function initDataTab() {
   });
 
   // Camera modal buttons
+  registerModalCloseHook('cameraModal', closeSettingsCamera);
   $('#btnCameraCapture')?.addEventListener('click', () => {
     const video = $('#cameraPreview');
+    if (!video || !video.videoWidth || !video.videoHeight) return;
     const canvas = $('#cameraCanvas');
     const maxW = 640;
     const scale = Math.min(maxW / video.videoWidth, 1);
@@ -1376,6 +1397,14 @@ function closeSettingsCamera() {
 // --- Card Scan Modal & Multi-scan Queue (Review Mode) ---
 let scanQueue = [];
 let scanProcessing = false;
+let scanClearTimer = null;
+
+function cancelScanClearTimer() {
+  if (scanClearTimer) {
+    clearTimeout(scanClearTimer);
+    scanClearTimer = null;
+  }
+}
 
 function openCardScanModal() {
   $('#cardScanModal').hidden = false;
@@ -1389,12 +1418,14 @@ function closeCardScanModal() {
 }
 
 function addFilesToScanQueue(files) {
+  cancelScanClearTimer();
   const queueEl = $('#cardScanQueue');
   queueEl.hidden = false;
 
   files.forEach(file => {
     const reader = new FileReader();
     reader.onload = () => {
+      cancelScanClearTimer();
       const dataUrl = reader.result;
       const base64 = dataUrl.split(',')[1];
       const item = { base64, name: file.name, dataUrl, status: 'waiting', result: null };
@@ -1407,6 +1438,7 @@ function addFilesToScanQueue(files) {
 }
 
 function addBase64ToScanQueue(base64, label) {
+  cancelScanClearTimer();
   const queueEl = $('#cardScanQueue');
   queueEl.hidden = false;
   const dataUrl = `data:image/jpeg;base64,${base64}`;
@@ -1473,7 +1505,9 @@ async function processScanQueue() {
     renderScanReviewPanel();
   } else if (scanQueue.length > 0 && scanQueue.every(i => i.status === 'error')) {
     emit('toast', { message: t('prep.scan_failed'), type: 'error' });
-    setTimeout(() => {
+    cancelScanClearTimer();
+    scanClearTimer = setTimeout(() => {
+      scanClearTimer = null;
       scanQueue = [];
       const queueEl = $('#cardScanQueue');
       if (queueEl) { queueEl.innerHTML = ''; queueEl.hidden = true; }
@@ -1523,7 +1557,7 @@ function renderScanReviewPanel() {
     removeBtn.textContent = '\u00d7';
     removeBtn.addEventListener('click', () => {
       const qi = parseInt(card.dataset.queueIdx);
-      scanQueue[qi].status = 'error'; // mark as skipped
+      if (scanQueue[qi]) scanQueue[qi].status = 'error'; // mark as skipped
       card.remove();
       renderScanQueue();
       // If no more cards to review, hide panel
@@ -1556,7 +1590,7 @@ function saveAllScannedCards() {
     inputs.forEach(inp => { data[inp.dataset.field] = inp.value.trim(); });
     if (!data.name) return;
     addContact(data);
-    scanQueue[qi].status = 'saved';
+    if (scanQueue[qi]) scanQueue[qi].status = 'saved';
     savedCount++;
   });
   renderScanQueue();
@@ -1568,7 +1602,9 @@ function saveAllScannedCards() {
     emit('toast', { message: `${savedCount} ${t('prep.card_saved')}`, type: 'success' });
   }
   // Clear queue after a delay
-  setTimeout(() => {
+  cancelScanClearTimer();
+  scanClearTimer = setTimeout(() => {
+    scanClearTimer = null;
     scanQueue = [];
     const queueEl = $('#cardScanQueue');
     if (queueEl) { queueEl.innerHTML = ''; queueEl.hidden = true; }
@@ -1635,7 +1671,7 @@ function importContactsFromFile(file) {
         const values = parseCsvLine(lines[i]);
         const obj = {};
         headers.forEach((h, idx) => { obj[h] = values[idx] || ''; });
-        if (!obj.name) return;
+        if (!obj.name) continue;
         if (obj.starred) obj.starred = obj.starred === 'true';
         addContact(obj);
         imported++;
@@ -1733,6 +1769,7 @@ function renderDataParticipants() {
       nameSpan.contentEditable = 'false';
       const newName = nameSpan.textContent.trim();
       if (newName && newName !== c.name) {
+        c.name = newName;
         updateContact(c.id, { name: newName });
         updateDataBadges();
       } else {
@@ -1741,12 +1778,12 @@ function renderDataParticipants() {
     });
     nameSpan.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') { e.preventDefault(); nameSpan.blur(); }
-      if (e.key === 'Escape') { nameSpan.textContent = c.name; nameSpan.blur(); }
+      if (e.key === 'Escape') { e.stopPropagation(); nameSpan.textContent = c.name; nameSpan.blur(); }
     });
     info.appendChild(nameSpan);
 
     // Editable subtitle
-    const sub = [c.title, c.company].filter(Boolean).join(' · ');
+    let sub = [c.title, c.company].filter(Boolean).join(' · ');
     const subSpan = document.createElement('span');
     subSpan.className = 'data-list-item-sub';
     subSpan.textContent = sub || t('settings.click_to_edit_detail');
@@ -1766,16 +1803,18 @@ function renderDataParticipants() {
       const newTitle = parts[0] || '';
       const newCompany = parts[1] || '';
       if (newTitle !== (c.title || '') || newCompany !== (c.company || '')) {
+        c.title = newTitle;
+        c.company = newCompany;
         updateContact(c.id, { title: newTitle, company: newCompany });
         updateDataBadges();
       }
-      const updated = [newTitle, newCompany].filter(Boolean).join(' · ');
-      subSpan.textContent = updated || t('settings.click_to_edit_detail');
-      if (!updated) subSpan.style.fontStyle = 'italic';
+      sub = [newTitle, newCompany].filter(Boolean).join(' · ');
+      subSpan.textContent = sub || t('settings.click_to_edit_detail');
+      if (!sub) subSpan.style.fontStyle = 'italic';
     });
     subSpan.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') { e.preventDefault(); subSpan.blur(); }
-      if (e.key === 'Escape') { subSpan.textContent = sub; subSpan.blur(); }
+      if (e.key === 'Escape') { e.stopPropagation(); subSpan.textContent = sub; subSpan.blur(); }
     });
     info.appendChild(subSpan);
 

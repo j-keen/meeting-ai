@@ -1187,8 +1187,9 @@ function handleFiles(fileList) {
   const MAX_SIZE = 100 * 1024;
   const files = Array.from(fileList);
 
+  let pendingCount = formConfig.attachedFiles.length;
   for (const file of files) {
-    if (formConfig.attachedFiles.length >= MAX_FILES) {
+    if (pendingCount >= MAX_FILES) {
       showToast('Max 5 files', 'warning');
       break;
     }
@@ -1196,6 +1197,7 @@ function handleFiles(fileList) {
       showToast(`${file.name}: too large (max 100KB)`, 'warning');
       continue;
     }
+    pendingCount++;
     const reader = new FileReader();
     reader.onload = () => {
       formConfig.attachedFiles.push({ name: file.name, content: reader.result, size: file.size });

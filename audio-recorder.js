@@ -342,20 +342,26 @@ export async function hasRecording(sessionId) {
   }
 }
 
-export async function deleteRecording(sessionId) {
-  try {
-    const d = getDB();
-    // Delete from recordings store
-    await new Promise((resolve) => {
-      const tx = d.transaction(RECORDING_STORE, 'readwrite');
-      tx.objectStore(RECORDING_STORE).delete(sessionId);
-      tx.oncomplete = resolve;
-    });
-    // Also clean up any orphan chunks
-    await deleteChunks(sessionId);
-  } catch (err) {
-    console.error('[AudioRecorder] Delete failed:', err);
-  }
+export function deleteRecording(sessionId) {
+  const job = finalizeQueue.then(async () => {
+    try {
+      await initAudioDB();
+      const d = getDB();
+      // Delete from recordings store
+      await new Promise((resolve) => {
+        const tx = d.transaction(RECORDING_STORE, 'readwrite');
+        tx.objectStore(RECORDING_STORE).delete(sessionId);
+        tx.oncomplete = resolve;
+        tx.onerror = () => resolve();
+      });
+      // Also clean up any orphan chunks
+      await deleteChunks(sessionId);
+    } catch (err) {
+      console.error('[AudioRecorder] Delete failed:', err);
+    }
+  });
+  finalizeQueue = job.catch(() => {});
+  return job;
 }
 
 // ===== Current Session Size =====
@@ -422,10 +428,10 @@ export async function recoverChunks(sessionId) {
       req.onsuccess = () => {
         const chunks = req.result;
         if (chunks.length === 0) { resolve(null); return; }
-        chunks.sort((a, b) => a.chunkIndex - b.chunkIndex);
-        const blobs = chunks.map(c => c.blob);
-        const mimeType = 'audio/webm'; // best guess
-        resolve(new Blob(blobs, { type: mimeType }));
+        const runs = groupChunksIntoRuns(chunks);
+        if (!runs.length) { resolve(null); return; }
+        const mimeType = runs[0].mimeType || 'audio/webm';
+        resolve(runs.length === 1 ? runs[0].blob : new Blob(runs.map(r => r.blob), { type: mimeType }));
       };
       req.onerror = () => resolve(null);
     });

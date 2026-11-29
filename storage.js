@@ -38,25 +38,31 @@ function saveAll(data) {
     return { success: true };
   } catch (e) {
     if (e.name === 'QuotaExceededError') {
-      autoCleanup();
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+      if (autoCleanup(data)) {
         return { success: true, warning: 'cleaned_up' };
-      } catch {
-        return { success: false, error: 'quota_exceeded' };
       }
+      return { success: false, error: 'quota_exceeded' };
     }
     return { success: false, error: e.message };
   }
 }
 
-function autoCleanup() {
-  const data = loadAll();
+function autoCleanup(data) {
+  if (!Array.isArray(data?.meetings)) return false;
+  data.meetings.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
   if (data.meetings.length > MAX_MEETINGS) {
-    data.meetings.sort((a, b) => b.updatedAt - a.updatedAt);
     data.meetings = data.meetings.slice(0, MAX_MEETINGS);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
   }
+  while (data.meetings.length > 0) {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+      return true;
+    } catch (err) {
+      if (err?.name !== 'QuotaExceededError' || data.meetings.length <= 1) return false;
+      data.meetings.pop();
+    }
+  }
+  return false;
 }
 
 // Meeting CRUD
@@ -293,7 +299,7 @@ function migrateCategories(cats) {
 
 export function loadCategories() {
   const data = loadAll();
-  if (!data.categories) return [...DEFAULT_CATEGORIES];
+  if (!data.categories) return DEFAULT_CATEGORIES.map(c => ({ ...c }));
   return migrateCategories(data.categories);
 }
 
@@ -491,7 +497,9 @@ export function incrementProUsage() {
     }
   } catch { /* reset */ }
   count++;
-  localStorage.setItem(PRO_USAGE_KEY, JSON.stringify({ count, month: currentMonth }));
+  try {
+    localStorage.setItem(PRO_USAGE_KEY, JSON.stringify({ count, month: currentMonth }));
+  } catch { /* ignore quota errors */ }
   return count;
 }
 

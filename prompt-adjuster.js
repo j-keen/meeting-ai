@@ -20,6 +20,7 @@ const MODEL = modelFor('prompt_adjuster');
 let chatHistory = [];
 let isStreaming = false;
 let lastExtractedPrompt = null;
+let streamAbortController = null;
 
 // ===== Meta Prompts =====
 // The analysis output is parsed by the app: ai.js extractHeadline reads the first bullet under
@@ -64,7 +65,7 @@ function isKorean() {
 }
 
 function getCurrentPrompt() {
-  return state.settings.customPrompt || getPromptForType(state.settings.analysisPreset || 'copilot');
+  return state.settings.customPrompt || getPromptForType(state.settings.meetingPreset || 'copilot');
 }
 
 /**
@@ -253,6 +254,10 @@ async function sendUserMessage(text) {
 
   const typingEl = showTypingIndicator();
 
+  _abortStream();
+  const controller = new AbortController();
+  streamAbortController = controller;
+
   try {
     const body = {
       ...buildRequest(),
@@ -272,12 +277,15 @@ async function sendUserMessage(text) {
 
     const { text: fullText } = await callGeminiGuarded(MODEL, body, {
       category: 'prompt_adj',
+      signal: controller.signal,
       onStream: (chunk, fullSoFar) => {
+        if (controller.signal.aborted) return;
         streamContent.innerHTML = renderMarkdown(fullSoFar);
         container.scrollTop = container.scrollHeight;
       },
     });
 
+    if (controller.signal.aborted) return;
     streamContent.innerHTML = renderMarkdown(fullText);
     container.scrollTop = container.scrollHeight;
 
@@ -295,17 +303,28 @@ async function sendUserMessage(text) {
     }
   } catch (err) {
     if (typingEl && typingEl.parentNode) typingEl.remove();
-    if (err.name !== 'AbortError') {
+    if (err.name !== 'AbortError' && !controller.signal.aborted) {
       addAiMessage(`<p style="color:var(--danger)">${isKorean() ? '오류가 발생했습니다: ' : 'An error occurred: '}${escapeHtml(err.message)}</p>`);
     }
   } finally {
-    isStreaming = false;
-    if (sendBtn) sendBtn.disabled = false;
+    if (streamAbortController === controller) {
+      streamAbortController = null;
+      isStreaming = false;
+      if (sendBtn) sendBtn.disabled = false;
+    }
+  }
+}
+
+function _abortStream() {
+  if (streamAbortController) {
+    streamAbortController.abort();
+    streamAbortController = null;
   }
 }
 
 // ===== Modal Control =====
 function closeModal() {
+  _abortStream();
   const modal = $('#promptAdjusterModal');
   if (modal) modal.hidden = true;
   isStreaming = false;
@@ -314,6 +333,9 @@ function closeModal() {
 export function openPromptAdjuster() {
   const modal = $('#promptAdjusterModal');
   if (!modal) return;
+
+  _abortStream();
+  isStreaming = false;
 
   // Reset state
   chatHistory = [];

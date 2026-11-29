@@ -22,6 +22,7 @@ const DOC_END = '---DOCUMENT_END---';
 let chatHistory = [];
 let currentDocument = null; // { title, content }
 let currentView = 'chat';
+let streamAbortController = null;
 let isStreaming = false;
 let targetMeeting = null; // null = active session, object = history viewer
 
@@ -289,9 +290,15 @@ async function sendUserMessage(text) {
     if (typingEl) typingEl.remove();
     container.appendChild(streamEl);
 
+    _abortStream();
+    const controller = new AbortController();
+    streamAbortController = controller;
+
     const { text: fullText } = await callGeminiGuarded(docModel(), body, {
       category: 'docgen',
+      signal: controller.signal,
       onStream: (chunk, fullSoFar) => {
+        if (controller.signal.aborted) return;
         // Strip document markers for display in chat
         const displayText = fullSoFar.replace(DOC_START, '').replace(DOC_END, '');
         streamContent.innerHTML = renderMarkdown(displayText);
@@ -299,6 +306,7 @@ async function sendUserMessage(text) {
       },
     });
 
+    if (controller.signal.aborted) return;
     // Final render in chat (strip markers)
     const displayText = fullText.replace(DOC_START, '').replace(DOC_END, '');
     streamContent.innerHTML = renderMarkdown(displayText);
@@ -315,10 +323,13 @@ async function sendUserMessage(text) {
     }
   } catch (err) {
     if (typingEl && typingEl.parentNode) typingEl.remove();
-    if (err.name !== 'AbortError') {
+    if (err.name !== 'AbortError' && !streamAbortController?.signal?.aborted) {
       addAiMessage(`<p style="color:var(--danger)">${escapeHtml(err.message)}</p>`);
     }
   } finally {
+    if (streamAbortController && !streamAbortController.signal.aborted) {
+      streamAbortController = null;
+    }
     isStreaming = false;
     if (sendBtn) sendBtn.disabled = false;
   }
@@ -394,8 +405,16 @@ function handleNewDoc() {
   }
 }
 
+function _abortStream() {
+  if (streamAbortController) {
+    streamAbortController.abort();
+    streamAbortController = null;
+  }
+}
+
 // ===== Modal Control =====
 function closeModal() {
+  _abortStream();
   const modal = $('#docGeneratorModal');
   if (modal) modal.hidden = true;
   isStreaming = false;
@@ -405,6 +424,9 @@ function closeModal() {
 export function openDocGenerator(meeting) {
   const modal = $('#docGeneratorModal');
   if (!modal) return;
+
+  _abortStream();
+  isStreaming = false;
 
   // Set target
   targetMeeting = meeting || null;

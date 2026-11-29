@@ -65,7 +65,16 @@ export default async function handler(req, res) {
     return res.status(429).json({ error: 'Rate limit exceeded', retryAfter });
   }
 
-  const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+  let body = {};
+  if (typeof req.body === 'string') {
+    try {
+      body = JSON.parse(req.body || '{}');
+    } catch {
+      return res.status(400).json({ error: 'Invalid JSON body' });
+    }
+  } else if (req.body && typeof req.body === 'object') {
+    body = req.body;
+  }
   const model = ALLOWED_MODELS.includes(body.model) ? body.model : ALLOWED_MODELS[0];
   const language = ALLOWED_LANGS.includes(body.language) ? body.language : 'ko';
 
@@ -86,9 +95,9 @@ export default async function handler(req, res) {
         },
       }),
     });
-    const data = await upstream.json();
+    const data = await upstream.json().catch(() => ({}));
     if (!upstream.ok || !data.value) {
-      return res.status(upstream.status || 502).json({ error: data?.error?.message || 'Could not create realtime session' });
+      return res.status(upstream.status || 502).json({ error: data?.error?.message || upstream.statusText || 'Could not create realtime session' });
     }
     return res.status(200).json({ value: data.value, expires_at: data.expires_at, model, language });
   } catch (err) {

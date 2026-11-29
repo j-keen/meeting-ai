@@ -86,6 +86,10 @@ export function getMicLevel(now = Date.now()) {
  * The small AudioContext closes itself when the stream's tracks end.
  */
 let closeStreamLevel = null;
+export function detachStreamLevel() {
+  closeStreamLevel?.();
+}
+
 export function attachStreamLevel(stream) {
   closeStreamLevel?.(); // a previous run's context (stopped tracks do not fire 'ended')
   try {

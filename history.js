@@ -1,7 +1,7 @@
 // history.js - History filter and grid refresh helpers
 
 import { listMeetings } from './storage.js';
-import { renderHistoryGrid } from './ui.js';
+import { renderHistoryGrid, isTrashMode, refreshTrashView } from './ui.js';
 import { debounce } from './utils.js';
 
 const $ = (sel) => document.querySelector(sel);
@@ -25,6 +25,10 @@ export function resetHistorySort() {
 }
 
 export function refreshHistoryGrid() {
+  if (isTrashMode()) {
+    refreshTrashView();
+    return;
+  }
   renderHistoryGrid(listMeetings(), getHistoryFilters());
 }
 export const refreshHistoryGridDebounced = debounce(refreshHistoryGrid, 250);

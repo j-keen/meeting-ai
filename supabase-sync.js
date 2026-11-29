@@ -6,14 +6,47 @@
   function loadLocal() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
-      return raw ? JSON.parse(raw) : { meetings: [], settings: {} };
+      const parsed = raw ? JSON.parse(raw) : { meetings: [], settings: {} };
+      if (!parsed || typeof parsed !== 'object') return { meetings: [], settings: {} };
+      if (!Array.isArray(parsed.meetings)) parsed.meetings = [];
+      return parsed;
     } catch {
       return { meetings: [], settings: {} };
     }
   }
 
   function saveLocal(data) {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    } catch (err) {
+      console.warn('[sync] Local save failed:', err?.message || err);
+    }
+  }
+
+  function parseDurationSeconds(dur) {
+    if (typeof dur === 'number' && Number.isFinite(dur)) return Math.max(0, Math.floor(dur));
+    if (typeof dur !== 'string') return 0;
+    const trimmed = dur.trim();
+    if (!trimmed) return 0;
+    if (/^\d+:\d{1,2}(:\d{1,2})?$/.test(trimmed)) {
+      const parts = trimmed.split(':').map((n) => parseInt(n, 10) || 0);
+      if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+      return parts[0] * 60 + parts[1];
+    }
+    const minMatch = trimmed.match(/^(\d+)\s*m$/i);
+    if (minMatch) return parseInt(minMatch[1], 10) * 60;
+    const sec = parseInt(trimmed, 10);
+    return Number.isFinite(sec) && sec > 0 ? sec : 0;
+  }
+
+  function formatDurationFromSeconds(totalSeconds) {
+    const sec = Math.max(0, Math.floor(Number(totalSeconds) || 0));
+    if (!sec) return '';
+    const h = Math.floor(sec / 3600);
+    const m = Math.floor((sec % 3600) / 60);
+    const s = sec % 60;
+    const pad = (n) => String(n).padStart(2, '0');
+    return h > 0 ? `${pad(h)}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
   }
 
   // Speaker diarization (diarize.js): the meetings table has no speakers column, so each
@@ -42,10 +75,10 @@
    * Save meeting to Supabase cloud
    */
   window.saveMeetingWithSync = async function (meetingData) {
-    const client = window.getSupabaseClient();
+    const client = window.getSupabaseClient && window.getSupabaseClient();
     if (!client) return;
 
-    const user = await window.getSupabaseUser();
+    const user = window.getSupabaseUser ? await window.getSupabaseUser() : null;
     if (!user) return;
 
     try {
@@ -61,7 +94,7 @@
         tags: meetingData.tags || [],
         meeting_type: meetingData.meetingType || '',
         language: meetingData.language || 'ko',
-        duration: parseInt(meetingData.duration) || 0,
+        duration: parseDurationSeconds(meetingData.duration),
         star_rating: meetingData.starRating || 0,
         memos: meetingData.memos || [],
         chat_history: meetingData.chatHistory || [],
@@ -97,10 +130,10 @@
   };
 
   window.loadFromCloud = async function () {
-    const client = window.getSupabaseClient();
+    const client = window.getSupabaseClient && window.getSupabaseClient();
     if (!client) return;
 
-    const user = await window.getSupabaseUser();
+    const user = window.getSupabaseUser ? await window.getSupabaseUser() : null;
     if (!user) return;
 
     const syncStatus = document.getElementById('syncStatus');
@@ -136,7 +169,7 @@
             id: remote.id,
             title: remote.title,
             startTime: new Date(remote.created_at).getTime(),
-            duration: remote.duration ? `${Math.floor(remote.duration / 60)}m` : '',
+            duration: formatDurationFromSeconds(remote.duration),
             transcript: remote.transcript || [],
             ...speakersFromLines(remote.transcript),
             analysisHistory: remote.analysis || [],
@@ -171,8 +204,10 @@
   /**
    * Subscribe to realtime changes
    */
+  let realtimeSyncTimer = null;
+
   function subscribeToChanges() {
-    const client = window.getSupabaseClient();
+    const client = window.getSupabaseClient && window.getSupabaseClient();
     if (!client) return;
 
     client
@@ -182,7 +217,11 @@
         { event: '*', schema: 'public', table: 'meetings' },
         (payload) => {
           console.log('[sync] Realtime change:', payload.eventType);
-          window.dispatchEvent(new CustomEvent('meetingai:cloud-sync'));
+          clearTimeout(realtimeSyncTimer);
+          realtimeSyncTimer = setTimeout(() => {
+            if (window.loadFromCloud) window.loadFromCloud();
+            else window.dispatchEvent(new CustomEvent('meetingai:cloud-sync'));
+          }, 500);
         }
       )
       .subscribe();

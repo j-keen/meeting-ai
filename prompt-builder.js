@@ -17,7 +17,8 @@ const MODEL = modelFor('prompt_builder');
 // ===== Internal State =====
 let builderHistory = [];   // chat history for the builder conversation
 let generatedConfig = null; // the parsed JSON config
-let currentView = 'chat';  // 'chat' | 'preview'
+let currentView = 'chat';
+let streamAbortController = null;  // 'chat' | 'preview'
 let isStreaming = false;
 
 // ===== Conversation Flow (prompt-builder specific) =====
@@ -333,14 +334,21 @@ async function sendUserMessage(text) {
     if (typingEl) typingEl.remove();
     container.appendChild(streamEl);
 
+    _abortStream();
+    const controller = new AbortController();
+    streamAbortController = controller;
+
     const { text: fullText } = await callGeminiGuarded(MODEL, body, {
       category: 'prompt_adj',
+      signal: controller.signal,
       onStream: (chunk, fullSoFar) => {
+        if (controller.signal.aborted) return;
         streamContent.innerHTML = renderMarkdown(fullSoFar);
         container.scrollTop = container.scrollHeight;
       },
     });
 
+    if (controller.signal.aborted) return;
     // Final render
     streamContent.innerHTML = renderMarkdown(fullText);
     container.scrollTop = container.scrollHeight;
@@ -358,17 +366,28 @@ async function sendUserMessage(text) {
     }
   } catch (err) {
     if (typingEl && typingEl.parentNode) typingEl.remove();
-    if (err.name !== 'AbortError') {
+    if (err.name !== 'AbortError' && !streamAbortController?.signal?.aborted) {
       addAiMessage(`<p style="color:var(--danger)">${isKorean() ? '오류가 발생했습니다: ' : 'An error occurred: '}${escapeHtml(err.message)}</p>`);
     }
   } finally {
+    if (streamAbortController && !streamAbortController.signal.aborted) {
+      streamAbortController = null;
+    }
     isStreaming = false;
     if (sendBtn) sendBtn.disabled = false;
   }
 }
 
+function _abortStream() {
+  if (streamAbortController) {
+    streamAbortController.abort();
+    streamAbortController = null;
+  }
+}
+
 // ===== Modal Control =====
 function closeModal() {
+  _abortStream();
   const modal = $('#promptBuilderModal');
   if (modal) modal.hidden = true;
   isStreaming = false;
@@ -404,6 +423,9 @@ function handleStart() {
 export function openPromptBuilder({ prefill = '' } = {}) {
   const modal = $('#promptBuilderModal');
   if (!modal) return;
+
+  _abortStream();
+  isStreaming = false;
 
   // Reset state
   builderHistory = [];

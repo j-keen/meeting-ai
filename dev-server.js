@@ -1,8 +1,8 @@
 // dev-server.js - Local development server that delegates /api/* to the real
 // Vercel serverless handlers in api/, via a minimal req/res compatibility shim.
 import { createServer } from 'http';
-import { readFileSync, existsSync } from 'fs';
-import { join, extname } from 'path';
+import { readFileSync, existsSync, statSync } from 'fs';
+import { join, extname, resolve, sep } from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
 import { dirname } from 'path';
 
@@ -109,6 +109,8 @@ async function handleApi(modulePath, req, res, url) {
       } catch {
         req.body = {};
       }
+    } else if (contentType.startsWith('text/')) {
+      req.body = raw.toString('utf8');
     } else {
       req.body = raw;
     }
@@ -151,15 +153,42 @@ createServer(async (req, res) => {
   }
 
   // Static files
-  let filePath = join(__dirname, url.pathname === '/' ? 'index.html' : url.pathname);
-  if (!existsSync(filePath)) {
-    res.writeHead(404);
-    return res.end('Not Found');
+  let decodedPath;
+  try {
+    decodedPath = decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname);
+  } catch {
+    res.writeHead(400);
+    return res.end('Bad Request');
   }
-  const ext = extname(filePath);
-  const mime = MIME_TYPES[ext] || 'application/octet-stream';
-  res.writeHead(200, { 'Content-Type': mime });
-  res.end(readFileSync(filePath));
+  const segments = decodedPath.split('/').filter(Boolean);
+  if (segments.some((seg) => seg.startsWith('.') || seg === '..')) {
+    res.writeHead(403);
+    return res.end('Forbidden');
+  }
+  const rootDir = resolve(__dirname);
+  const filePath = resolve(rootDir, '.' + decodedPath);
+  if (!filePath.startsWith(rootDir + sep) && filePath !== rootDir) {
+    res.writeHead(403);
+    return res.end('Forbidden');
+  }
+  try {
+    if (!existsSync(filePath) || !statSync(filePath).isFile()) {
+      res.writeHead(404);
+      return res.end('Not Found');
+    }
+    const ext = extname(filePath);
+    const mime = MIME_TYPES[ext] || 'application/octet-stream';
+    res.writeHead(200, { 'Content-Type': mime });
+    res.end(readFileSync(filePath));
+  } catch (err) {
+    console.error(`[dev-server] static file error (${decodedPath}):`, err);
+    if (!res.headersSent) {
+      res.writeHead(500);
+      res.end('Internal Server Error');
+    } else {
+      res.end();
+    }
+  }
 }).listen(PORT, () => {
   console.log(`Dev server running at http://localhost:${PORT}`);
 });

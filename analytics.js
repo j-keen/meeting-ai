@@ -52,6 +52,10 @@ export function setAnalyticsOptOut(optOut) {
     if (optOut) {
       _buffer = [];
       _stopFlushTimer();
+    } else if (!_initialized) {
+      initAnalytics();
+    } else {
+      _startFlushTimer();
     }
   } catch { /* ignore */ }
 }
@@ -238,6 +242,10 @@ export function initAnalytics() {
   if (_initialized) return;
 
   _initialized = true;
+  let isReturning = false;
+  try {
+    isReturning = !!localStorage.getItem(DEVICE_ID_KEY);
+  } catch { /* ignore */ }
   _deviceId = _getOrCreateDeviceId();
   _sessionId = _createSessionId();
   _sessionStart = Date.now();
@@ -247,7 +255,7 @@ export function initAnalytics() {
     lang: document.documentElement.lang || navigator.language?.slice(0, 2) || 'unknown',
     theme: document.documentElement.dataset.theme || 'light',
     device: _getDeviceType(),
-    returning: !!localStorage.getItem(DEVICE_ID_KEY),
+    returning: isReturning,
   });
 
   _subscribeToEvents();

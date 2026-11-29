@@ -56,13 +56,27 @@ export function readBackup(json) {
  * @param {Storage} [store]
  */
 export function applyBackup(data, store = localStorage) {
-  const old = [];
+  /** @type {Array<[string, string]>} */
+  const snapshot = [];
   for (let i = 0; i < store.length; i++) {
     const key = store.key(i);
-    if (key && INCLUDE.test(key) && !EXCLUDE.has(key)) old.push(key);
+    if (key && INCLUDE.test(key) && !EXCLUDE.has(key)) {
+      const val = store.getItem(key);
+      if (val !== null) snapshot.push([key, val]);
+    }
   }
-  old.forEach(k => store.removeItem(k));
-  for (const [k, v] of Object.entries(data)) store.setItem(k, v);
+  const writtenKeys = [];
+  try {
+    snapshot.forEach(([k]) => store.removeItem(k));
+    for (const [k, v] of Object.entries(data)) {
+      store.setItem(k, v);
+      writtenKeys.push(k);
+    }
+  } catch (err) {
+    writtenKeys.forEach((k) => { try { store.removeItem(k); } catch { /* ignore */ } });
+    snapshot.forEach(([k, v]) => { try { store.setItem(k, v); } catch { /* ignore */ } });
+    throw err;
+  }
 }
 
 /** Trigger a download of the backup file. */

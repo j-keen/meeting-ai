@@ -22,11 +22,16 @@ function generatePlainTranscript() {
 
 function generateSRT() {
   let srt = '';
+  const firstTs = state.transcript[0]?.timestamp || 0;
+  // If meetingStartTime is missing, use firstTs only for epoch-like timestamps;
+  // relative timestamps (e.g. imported transcripts starting near 0) use base 0.
+  const baseTime = state.meetingStartTime
+    || (firstTs > 1e11 ? firstTs : 0);
   state.transcript.forEach((line, idx) => {
-    const startMs = line.timestamp - (state.meetingStartTime || line.timestamp);
+    const startMs = Math.max(0, (line.timestamp || 0) - baseTime);
     const nextLine = state.transcript[idx + 1];
     const endMs = nextLine
-      ? nextLine.timestamp - (state.meetingStartTime || nextLine.timestamp)
+      ? Math.max(startMs, (nextLine.timestamp || 0) - baseTime)
       : startMs + 5000;
     srt += `${idx + 1}\n`;
     srt += `${formatSRTTime(startMs)} --> ${formatSRTTime(endMs)}\n`;
@@ -50,8 +55,10 @@ export function downloadFile(content, filename, mime = 'text/plain') {
   const a = document.createElement('a');
   a.href = url;
   a.download = filename;
+  document.body.appendChild(a);
   a.click();
-  URL.revokeObjectURL(url);
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export function getExportContent() {

@@ -142,11 +142,18 @@ function editMemoLine(id) {
   if (!el) return;
 
   const textEl = el.querySelector('.transcript-text');
+  if (textEl.isContentEditable) return;
   const original = memo.text;
   textEl.contentEditable = true;
   textEl.focus();
 
+  const onKeyDown = (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); textEl.blur(); }
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); textEl.textContent = original; textEl.blur(); }
+  };
+
   const finish = () => {
+    textEl.removeEventListener('keydown', onKeyDown);
     textEl.contentEditable = false;
     const newText = textEl.textContent.trim();
     if (newText && newText !== original) {
@@ -158,10 +165,7 @@ function editMemoLine(id) {
   };
 
   textEl.addEventListener('blur', finish, { once: true });
-  textEl.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { e.preventDefault(); textEl.blur(); }
-    if (e.key === 'Escape') { textEl.textContent = original; textEl.blur(); }
-  });
+  textEl.addEventListener('keydown', onKeyDown);
 }
 
 function autoScroll(container) {
@@ -177,12 +181,19 @@ function editTranscriptLine(id) {
   if (!el) return;
 
   const textEl = el.querySelector('.transcript-text');
+  if (textEl.isContentEditable) return;
   const original = line.text;
   textEl.textContent = original; // Clear any HTML highlights for editing
   textEl.contentEditable = true;
   textEl.focus();
 
+  const onKeyDown = (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); textEl.blur(); }
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); textEl.textContent = original; textEl.blur(); }
+  };
+
   const finish = () => {
+    textEl.removeEventListener('keydown', onKeyDown);
     textEl.contentEditable = false;
     const newText = textEl.textContent.trim();
     if (newText && newText !== original) {
@@ -194,10 +205,7 @@ function editTranscriptLine(id) {
   };
 
   textEl.addEventListener('blur', finish, { once: true });
-  textEl.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { e.preventDefault(); textEl.blur(); }
-    if (e.key === 'Escape') { textEl.textContent = original; textEl.blur(); }
-  });
+  textEl.addEventListener('keydown', onKeyDown);
 }
 
 function showContextPopup(e, lineId) {

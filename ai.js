@@ -139,6 +139,7 @@ export function selectTranscript(transcript, { strategy = 'full', recentMinutes 
     if (chars > RECENT_MAX_CHARS) { from = i + 1; break; }
   }
   if (from === 0) return full;
+  if (from >= lines.length) from = lines.length - 1;
   const firstTs = Number(lines[from].timestamp);
   const minutes = Number.isFinite(firstTs) && Number.isFinite(lastTs) ? Math.max(1, Math.round((lastTs - firstTs) / 60000)) : recentMinutes;
   return {
@@ -886,7 +887,15 @@ export async function generateFinalMinutes({
       meta.push(`${L.datetime}: ${dt.toLocaleDateString(getDateLocale())} ${fmtTime(dt)}`);
     }
     if (metadata.location) meta.push(`${L.location}: ${metadata.location}`);
-    if (metadata.participants && metadata.participants.length > 0) meta.push(`${L.participants}: ${metadata.participants.join(', ')}`);
+    if (metadata.participants && metadata.participants.length > 0) {
+      const pList = metadata.participants.map(p => {
+        if (typeof p === 'string') return p;
+        if (!p || !p.name) return '';
+        const extra = [p.title, p.company].filter(Boolean).join(', ');
+        return extra ? `${p.name} (${extra})` : p.name;
+      }).filter(Boolean);
+      if (pList.length) meta.push(`${L.participants}: ${pList.join(', ')}`);
+    }
     if (metadata.categories && metadata.categories.length > 0) meta.push(`${L.categories}: ${metadata.categories.join(', ')}`);
     if (metadata.tags && metadata.tags.length > 0) meta.push(`${L.tags}: ${metadata.tags.join(', ')}`);
     if (meta.length) parts.push('', `[${L.metadata}]`, ...meta);

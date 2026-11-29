@@ -135,6 +135,7 @@ function createWebSpeechEngine(language, settings = {}) {
       const langTag = toLangTag(language);
       recognition.lang = langTag;
       onDevice = await configureOnDevice(SpeechRecognition, recognition, langTag, settings);
+      if (dead || !recognition) return { started: false };
 
       let emptyFinalCount = 0;
       let audioStarted = false;
@@ -291,23 +292,28 @@ function createWebSpeechEngine(language, settings = {}) {
         lastFinalTime = 0;
         emptyFinalCount = 0;
         sttDebug(`🔄 RESTART #${restartCount} sid=${sessionId} (session was ${sessionDur}s)`);
-        setTimeout(() => {
-          if (!shouldRestart || !recognition) return;
-          try {
-            sessionStartTime = Date.now();
-            recognition.start();
-            restartFailCount = 0;
-          } catch (err) {
-            restartFailCount++;
-            sttDebug(`❌ Restart failed #${restartFailCount}: ${err.message}`);
-            if (restartFailCount >= 3) {
-              shouldRestart = false;
+        const scheduleRestart = (delay) => {
+          setTimeout(() => {
+            if (!shouldRestart || dead || !recognition) return;
+            try {
+              sessionStartTime = Date.now();
+              recognition.start();
               restartFailCount = 0;
-              onError(t('stt.restart_failed'));
-              onFatalError?.(this.variant);
+            } catch (err) {
+              restartFailCount++;
+              sttDebug(`❌ Restart failed #${restartFailCount}: ${err.message}`);
+              if (restartFailCount >= 3) {
+                shouldRestart = false;
+                restartFailCount = 0;
+                onError(t('stt.restart_failed'));
+                onFatalError?.(this.variant);
+              } else {
+                scheduleRestart(300 * restartFailCount);
+              }
             }
-          }
-        }, 100);
+          }, delay);
+        };
+        scheduleRestart(100);
       };
 
       shouldRestart = true;
@@ -430,6 +436,7 @@ export function createSTT() {
       };
 
       // Keyboard engine must focus its textarea inside the user gesture: no awaits before start().
+      let desktopMicStream = null;
       if (which === 'keyboard') {
         engine = loadKeyboardEngine(cfg);
       } else if (which === 'android-service') {
@@ -456,30 +463,38 @@ export function createSTT() {
         // Desktop browsers: grab the mic once so audio recording can share the stream.
         // Mobile: getUserMedia and SpeechRecognition cannot coexist on Android.
         if (!isMobileUA()) {
-          let micStream = null;
           try {
-            micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            desktopMicStream = await navigator.mediaDevices.getUserMedia({ audio: true });
           } catch (err) {
             sttDebug(`[STT] Mic permission failed: ${err.name} - ${err.message}`);
             if (err.name === 'NotFoundError' || err.name === 'DevicesNotFoundError') onError(t('stt.mic_not_found'));
             else onError(t('stt.mic_permission_denied_detail'));
             return false;
           }
-          if (onRecordingStream) onRecordingStream(micStream);
-          else micStream.getTracks().forEach(tr => tr.stop());
         }
         engine = createWebSpeechEngine(language, cfg);
       }
 
+      const mine = engine;
       onConnecting?.();
-      const started = await engine.start(
+      const started = await mine.start(
         onInterim, safeFinal, onError, onReplace, fatal,
-        () => onConnected?.(engine?.variant || engine?.name || which),
+        () => onConnected?.(mine?.variant || mine?.name || which),
         onRecordingStream, // engines that own a mic stream (cloud) share a clone with the recorder
       );
+      if (engine !== mine) {
+        try { mine.stop(); } catch { /* ignore */ }
+        desktopMicStream?.getTracks().forEach(tr => tr.stop());
+        return false;
+      }
       if (!started?.started) {
+        desktopMicStream?.getTracks().forEach(tr => tr.stop());
         engine = null;
         return false;
+      }
+      if (desktopMicStream) {
+        if (onRecordingStream) onRecordingStream(desktopMicStream);
+        else desktopMicStream.getTracks().forEach(tr => tr.stop());
       }
       isRunning = true;
       isPaused = false;

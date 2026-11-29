@@ -30,7 +30,7 @@ export default async function handler(req, res) {
     token: process.env.KV_REST_API_TOKEN,
   });
 
-  const days = Math.min(parseInt(req.query.days) || 30, 90);
+  const days = Math.max(1, Math.min(parseInt(req.query.days, 10) || 30, 90));
   const format = req.query.format || 'json';
 
   try {

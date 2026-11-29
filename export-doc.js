@@ -159,14 +159,17 @@ export async function exportPDF(markdown, filename) {
       ].join(';');
       headerEl.textContent = docTitle;
       document.body.appendChild(headerEl);
-      await document.fonts.ready;
-      headerEl.getBoundingClientRect(); // force layout
-      await new Promise(r => setTimeout(r, 50)); // stabilize rendering
-      headerCanvas = await window.html2canvas(headerEl, {
-        scale: canvasScale,
-        backgroundColor: '#ffffff',
-      });
-      headerEl.remove();
+      try {
+        await document.fonts.ready;
+        headerEl.getBoundingClientRect(); // force layout
+        await new Promise(r => setTimeout(r, 50)); // stabilize rendering
+        headerCanvas = await window.html2canvas(headerEl, {
+          scale: canvasScale,
+          backgroundColor: '#ffffff',
+        });
+      } finally {
+        headerEl.remove();
+      }
     }
 
     const canvas = await window.html2canvas(container, {
@@ -365,8 +368,10 @@ export async function exportWord(markdown, filename) {
   const a = document.createElement('a');
   a.href = url;
   a.download = filename.endsWith('.docx') ? filename : filename + '.docx';
+  document.body.appendChild(a);
   a.click();
-  URL.revokeObjectURL(url);
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 /** Parse inline markdown (bold, italic) into TextRun array for docx */

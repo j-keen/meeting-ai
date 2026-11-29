@@ -25,7 +25,7 @@ import { t } from './i18n.js';
 import { startAudioRecording, stopAudioRecording, isAudioRecording, importRecordingPart } from './audio-recorder.js';
 import { loadChatHistory } from './chat.js';
 import * as wakeLock from './wake-lock.js';
-import { noteSpeechActivity, attachStreamLevel } from './mic-level.js';
+import { noteSpeechActivity, attachStreamLevel, detachStreamLevel } from './mic-level.js';
 import { startKeepAlive, stopKeepAlive, isMobileLike } from './background-keepalive.js';
 
 const $ = (sel) => document.querySelector(sel);
@@ -344,8 +344,11 @@ export async function switchSttEngine(engineName) {
 
 // ===== Transitions =====
 
+let transitioning = false;
+
 export async function start() {
-  if (state.phase !== 'idle') { log(`start() ignored in phase ${state.phase}`); return false; }
+  if (transitioning || state.phase !== 'idle') { log(`start() ignored in phase ${state.phase}`); return false; }
+  transitioning = true;
   state.meetingId = state.meetingId || generateId();
   state.meetingStartTime = Date.now();
   state.pausedDuration = 0;
@@ -356,7 +359,12 @@ export async function start() {
   connectedShown = false;
   sttRecoverAttempts = 0;
 
-  const ok = await startStt({ withStream: true });
+  let ok = false;
+  try {
+    ok = await startStt({ withStream: true });
+  } finally {
+    transitioning = false;
+  }
   if (!ok) {
     // Nothing started: leave no half-created meeting behind.
     state.meetingId = null;
@@ -371,35 +379,43 @@ export async function start() {
 }
 
 export async function resume() {
-  if (state.phase !== 'paused' && state.phase !== 'ended') { log(`resume() ignored in phase ${state.phase}`); return false; }
+  if (transitioning || (state.phase !== 'paused' && state.phase !== 'ended')) { log(`resume() ignored in phase ${state.phase}`); return false; }
+  transitioning = true;
   const wasLoaded = state.source === 'loaded';
+  const prevPauseStart = state.pauseStartTime;
 
-  // Fold the pause gap into pausedDuration
-  if (wasLoaded) {
-    const lastActivity = lastActivityTs() || state.meetingStartTime;
-    state.pausedDuration += Math.max(0, Date.now() - lastActivity);
-  } else if (state.pauseStartTime) {
-    state.pausedDuration += Date.now() - state.pauseStartTime;
-  }
-  state.pauseStartTime = null;
   connectedShown = false;
   sttRecoverAttempts = 0;
 
-  const resumedInPlace = !!(stt && stt.isPaused);
-  // A loaded (saved) meeting also records again: the recorder appends a new run to the stored
-  // recording, so speech after 이어서 녹음 can be diarized with the rest.
-  const ok = resumedInPlace ? (stt.resume(), true) : await startStt({ withStream: true });
-  // pause() finished the recording run; an engine that kept its mic open (cloud) gives the
-  // recorder a fresh clone so the new run continues without a second getUserMedia.
-  if (ok && resumedInPlace && !wasLoaded) {
-    const clone = stt?.cloneRecordingStream?.();
-    if (clone) buildSttCallbacks({ withStream: true }).onRecordingStream(clone);
+  let ok = false;
+  try {
+    const resumedInPlace = !!(stt && stt.isPaused);
+    // A loaded (saved) meeting also records again: the recorder appends a new run to the stored
+    // recording, so speech after 이어서 녹음 can be diarized with the rest.
+    ok = resumedInPlace ? (stt.resume(), true) : await startStt({ withStream: true });
+    // pause() finished the recording run; an engine that kept its mic open (cloud) gives the
+    // recorder a fresh clone so the new run continues without a second getUserMedia.
+    if (ok && resumedInPlace && !wasLoaded) {
+      const clone = stt?.cloneRecordingStream?.();
+      if (clone) buildSttCallbacks({ withStream: true }).onRecordingStream(clone);
+    }
+  } finally {
+    transitioning = false;
   }
   if (!ok) {
-    // keep the gap accounted from now on
-    state.pauseStartTime = Date.now();
+    // keep the original pauseStartTime (or now if absent) without mutating pausedDuration
+    if (!wasLoaded && !prevPauseStart) state.pauseStartTime = Date.now();
     return false;
   }
+
+  // Commit the pause gap into pausedDuration only after STT actually resumed
+  if (wasLoaded) {
+    const lastActivity = lastActivityTs() || state.meetingStartTime;
+    state.pausedDuration += Math.max(0, Date.now() - lastActivity);
+  } else if (prevPauseStart) {
+    state.pausedDuration += Date.now() - prevPauseStart;
+  }
+  state.pauseStartTime = null;
 
   if (wasLoaded) {
     state.loadedMeetingId = null;
@@ -444,10 +460,12 @@ export async function pause(reason = 'user', pending = undefined) {
   if (window.__nativeBridge?.isNative && window.ReactNativeWebView) {
     window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'recordingStopped' }));
   }
+  let audioStopPromise = null;
   if (state._audioRecordingActive) {
-    await stopAudioRecording().catch(() => {});
     state._audioRecordingActive = false;
+    audioStopPromise = stopAudioRecording().catch(() => {});
   }
+  detachStreamLevel();
   state.pauseStartTime = Date.now();
   clearInterim();
   recTimers.clearAll();
@@ -455,10 +473,9 @@ export async function pause(reason = 'user', pending = undefined) {
 
   applyPhase('paused', reason);
   emit('recording:stopped');
-  // The Android service delivers its last lines and its recording after it stops: wait, so
-  // the save below (and the end sheet's diarize check) sees them.
-  // pending: an engine that already stopped itself (notification Stop) and is still settling.
-  await Promise.all([awaitSettled(settled), awaitSettled(pending)]);
+  // Wait for audio finalization + Android service drain before saving, without delaying
+  // the phase transition (so synchronous callers like markEnded() see 'paused' right away).
+  await Promise.all([audioStopPromise, awaitSettled(settled), awaitSettled(pending)]);
   // A failed save must never block the end sheet that follows a pause('end').
   try { hooks.autoSave?.(); } catch (err) { log(`autoSave failed on pause: ${err?.message || err}`); }
   return true;
@@ -575,6 +592,7 @@ export function loadMeeting(meeting) {
 export function reset() {
   stopStt();
   stopKeepAlive();
+  detachStreamLevel();
   if (state._audioRecordingActive) {
     // Fire-and-forget: the recorder finalizes the old meeting's chunks on its own.
     stopAudioRecording().catch(() => {});
@@ -615,6 +633,9 @@ export function reset() {
   state.aiMetadataCached = null;
   state.documents = [];
   state._aiTags = null;
+  state.minutesVersions = [];
+  state.minutesPromptConfig = { referenceDoc: '', basePromptOverride: '', userInstruction: '', docKind: '' };
+  state.referenceIds = null;
   state.source = 'live';
   webspeechFatalCount = 0;
   switchOfferShown = false;

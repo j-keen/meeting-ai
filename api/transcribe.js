@@ -59,10 +59,19 @@ export default async function handler(req, res) {
       return res.status(400).json({ error: 'Empty request body' });
     }
 
-    const language = req.query.language || 'ko';
+    const ALLOWED_LANGS = new Set(['ko', 'en', 'ja', 'zh', 'es', 'fr', 'de', 'pt', 'ru', 'vi', 'th', 'id']);
+    const rawLang = String(req.query.language || 'ko').trim().toLowerCase();
+    const language = ALLOWED_LANGS.has(rawLang) ? rawLang : 'ko';
     const contentType = req.headers['content-type'] || 'audio/mpeg';
 
-    const dgUrl = `https://api.deepgram.com/v1/listen?model=nova-2&language=${language}&punctuate=true&utterances=true&smart_format=true`;
+    const params = new URLSearchParams({
+      model: 'nova-2',
+      language,
+      punctuate: 'true',
+      utterances: 'true',
+      smart_format: 'true',
+    });
+    const dgUrl = `https://api.deepgram.com/v1/listen?${params.toString()}`;
 
     const dgResponse = await fetch(dgUrl, {
       method: 'POST',

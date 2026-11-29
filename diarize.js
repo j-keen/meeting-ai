@@ -561,6 +561,7 @@ export async function runDiarization(meeting, { onProgress, language } = {}) {
           const run = runs.get(id);
           if (!run || run.end - run.start < config.refMinSec) continue;
           const clip = samples.subarray(at(run.start), at(Math.min(run.end, run.start + config.refMaxSec)));
+          if (clip.length < Math.round(config.refMinSec * rate)) continue;
           known.push({ id, ref: `data:audio/wav;base64,${bytesToBase64(encodeWav(clip, rate))}` });
         }
       } catch (err) {

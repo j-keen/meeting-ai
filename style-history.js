@@ -101,6 +101,10 @@ function truncatePrompt(text, len = 80) {
 export function openStyleHistory() {
   const modal = $('#styleHistoryModal');
   if (!modal) return;
+  const detail = $('#shDetail');
+  const list = $('#shList');
+  if (detail) detail.style.display = 'none';
+  if (list) list.style.display = '';
   modal.hidden = false;
   renderHistoryList();
 }
@@ -147,18 +151,14 @@ function renderHistoryList() {
     listEl.appendChild(item);
   });
 
-  // Clear existing list
-  const existingList = container.querySelector('.sh-history-list');
-  if (existingList) existingList.remove();
+  // Clear container so stale empty-state or clear-row order never leaks
+  container.innerHTML = '';
   container.appendChild(listEl);
 
   // Clear all button
-  let clearRow = container.querySelector('.sh-clear-row');
-  if (!clearRow) {
-    clearRow = document.createElement('div');
-    clearRow.className = 'sh-clear-row';
-    container.appendChild(clearRow);
-  }
+  const clearRow = document.createElement('div');
+  clearRow.className = 'sh-clear-row';
+  container.appendChild(clearRow);
   clearRow.innerHTML = `<button class="btn btn-sm sh-clear-all-btn">${t('sh.clear_all')}</button>`;
   clearRow.querySelector('.sh-clear-all-btn').addEventListener('click', async () => {
     if (await confirmDialog({ message: t('sh.clear_all_confirm'), confirmText: t('dialog.delete'), danger: true })) {

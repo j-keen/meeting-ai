@@ -160,8 +160,8 @@ function createMemoDisplay(memoObj, block, index, analysis, containerDiv) {
   removeBtn.addEventListener('click', (e) => {
     e.stopPropagation();
     analysis.blockMemos = analysis.blockMemos.filter(m => m.blockIndex !== index);
-    memoEl.remove();
     const blockEl = memoEl.closest('.ai-block');
+    memoEl.remove();
     if (blockEl) blockEl.classList.remove('has-memo');
     emit('analysis:memoChanged', analysis);
   });
@@ -406,7 +406,12 @@ export function getAnalysisAsText(analysis) {
     if (!val) return;
     lines.push(`## ${title}`);
     if (Array.isArray(val)) {
-      val.forEach(item => lines.push(`- ${item}`));
+      val.forEach(item => {
+        const text = (item && typeof item === 'object')
+          ? Object.values(item).filter(v => v != null).join(' — ')
+          : String(item ?? '');
+        lines.push(`- ${text}`);
+      });
     } else {
       lines.push(val);
     }
@@ -540,7 +545,7 @@ function showMemoInput(container, analysis, idx) {
   input.addEventListener('blur', save);
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') { e.preventDefault(); save(); }
-    if (e.key === 'Escape') { renderAnalysisHistory(); }
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); renderAnalysisHistory(); }
   });
 }
 

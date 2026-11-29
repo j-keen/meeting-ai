@@ -46,7 +46,7 @@ async function processQueue() {
       const text = Array.isArray(result) ? result.map((r) => r.text).join(' ') : (result?.text || '');
       self.postMessage({ type: 'result', id: job.id, text });
     } catch (err) {
-      self.postMessage({ type: 'error', message: err?.message || String(err) });
+      self.postMessage({ type: 'error', id: job.id, message: err?.message || String(err) });
     }
   }
   processing = false;
@@ -62,7 +62,7 @@ self.onmessage = async (e) => {
     }
   } else if (msg.type === 'transcribe') {
     if (!transcriber) {
-      self.postMessage({ type: 'error', message: 'model not loaded' });
+      self.postMessage({ type: 'error', id: msg.id, message: 'model not loaded' });
       return;
     }
     queue.push({ id: msg.id, audio: msg.audio, language: msg.language });

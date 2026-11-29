@@ -9,7 +9,7 @@
 import { state, emit } from './event-bus.js';
 import { t, getDateLocale } from './i18n.js';
 import { listMeetings } from './storage.js';
-import { showTranscriptIdle, showAiIdle, showChatIdle } from './ui.js';
+import { showTranscriptIdle, showAiIdle, showChatIdle, registerModalCloseHook } from './ui.js';
 import { openPromptBuilder } from './prompt-builder.js';
 import {
   renderPresetChips, findPreset, getStartPresetId, setStartPresetId, startWithPreset,
@@ -71,6 +71,7 @@ function renderRecent() {
 export function showLauncherModal() {
   const modal = $('#launcherModal');
   if (!modal) return;
+  registerModalCloseHook?.('launcherModal', () => closeLauncher({ showIdle: true }));
   modal.hidden = false;
 
   let selected = getStartPresetId();
@@ -142,6 +143,10 @@ export function showLauncherModal() {
   if (keyHandler) document.removeEventListener('keydown', keyHandler);
   keyHandler = (e) => {
     if (modal.hidden) return;
+    // Ignore when another modal is open above the launcher (e.g. preset editor)
+    const otherOpen = Array.from(document.querySelectorAll('.modal-overlay:not([hidden])'))
+      .some(m => m !== modal);
+    if (otherOpen) return;
     if (e.target.matches?.('input, textarea, select, [contenteditable]')) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (/^[1-9]$/.test(e.key)) {
