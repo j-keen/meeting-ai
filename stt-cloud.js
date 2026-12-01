@@ -42,6 +42,28 @@ function createAudioContext() {
 }
 
 /**
+ * Pre-created AudioContext unlocked synchronously inside the user's tap gesture (stt.js).
+ * iOS Safari & mobile Chrome require AudioContext creation/resume inside a user gesture;
+ * awaiting a proxy probe or getUserMedia first causes AudioContext to stay suspended.
+ */
+let _primedCtx = null;
+export function primeCloudAudioContext() {
+  try {
+    if (!_primedCtx || _primedCtx.state === 'closed') {
+      _primedCtx = createAudioContext();
+    }
+    _primedCtx?.resume?.()?.catch?.(() => {});
+  } catch { /* ignore */ }
+}
+
+function takePrimedAudioContext() {
+  const c = _primedCtx;
+  _primedCtx = null;
+  if (c && c.state !== 'closed') return c;
+  return createAudioContext();
+}
+
+/**
  * Quick 1-second mic + cloud STT readiness check (B5).
  * Opens the mic briefly, measures peak level, verifies AudioContext runs, and probes /api/realtime-token.
  */
@@ -118,6 +140,8 @@ export function createCloudEngine({ language = 'ko', model = CLOUD_STT_MODELS[0]
   let cb = /** @type {any} */ ({});
   let reconnectTimer = null;
   let healthTimer = null;
+  let workletFallbackTimer = null;
+  let silentGain = null;
   let lastChunkAt = 0;          // last PCM chunk from the capture node (flows even in silence)
   let dead = false;             // handed to the session for a full restart; ignore late events
   let connectStartedAt = 0;
@@ -286,8 +310,10 @@ export function createCloudEngine({ language = 'ko', model = CLOUD_STT_MODELS[0]
   function teardown() {
     if (healthTimer) { clearInterval(healthTimer); healthTimer = null; }
     if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+    if (workletFallbackTimer) { clearTimeout(workletFallbackTimer); workletFallbackTimer = null; }
     if (worklet) { try { worklet.port.onmessage = null; worklet.disconnect(); } catch { /* ignore */ } worklet = null; }
     if (processor) { try { processor.onaudioprocess = null; processor.disconnect(); } catch { /* ignore */ } processor = null; }
+    if (silentGain) { try { silentGain.disconnect(); } catch { /* ignore */ } silentGain = null; }
     if (meter) { clearLevelAnalyser(meter); meter = null; }
     if (ctx) { ctx.close().catch(() => {}); ctx = null; }
     if (stream) { stream.getTracks().forEach(tr => { tr.onended = null; tr.stop(); }); stream = null; }
@@ -303,11 +329,34 @@ export function createCloudEngine({ language = 'ko', model = CLOUD_STT_MODELS[0]
     try { onRecordingStream(stream.clone()); } catch { /* recording is optional */ }
   }
 
+  function attachScriptProcessor(source) {
+    if (!ctx) return;
+    const actualRate = ctx.sampleRate || SAMPLE_RATE;
+    processor = ctx.createScriptProcessor(4096, 1, 1);
+    processor.onaudioprocess = (e) => {
+      const ch = e.inputBuffer.getChannelData(0);
+      const samples = actualRate !== SAMPLE_RATE ? resampleFloat32(ch, actualRate, SAMPLE_RATE) : ch;
+      sendPcm(floatToPcm16Base64(samples));
+    };
+    source.connect(processor);
+    // Route through a 0-gain node so mobile echo cancellers never mute the mic.
+    if (typeof ctx.createGain === 'function') {
+      if (!silentGain) {
+        silentGain = ctx.createGain();
+        silentGain.gain.value = 0;
+        silentGain.connect(ctx.destination);
+      }
+      processor.connect(silentGain);
+    } else {
+      processor.connect(ctx.destination);
+    }
+  }
+
   async function startAudio(mediaStream) {
     // Reuse the AudioContext pre-created inside the user-gesture call of start() so iOS Safari
     // and mobile Chrome do not start suspended after async getUserMedia/connect awaits.
     if (!ctx || ctx.state === 'closed') {
-      ctx = createAudioContext();
+      ctx = takePrimedAudioContext();
     }
     if (!ctx) return 'none';
     if (ctx.state === 'suspended') {
@@ -330,22 +379,38 @@ export function createCloudEngine({ language = 'ko', model = CLOUD_STT_MODELS[0]
       try {
         await ctx.audioWorklet.addModule('./pcm-worklet.js');
         if (!active || !ctx) return 'none';
-        worklet = new AudioWorkletNode(ctx, 'pcm-capture', { numberOfInputs: 1, numberOfOutputs: 0, channelCount: 1 });
-        worklet.port.onmessage = (e) => sendPcm(bytesToBase64(new Uint8Array(e.data)));
+        let workletChunks = 0;
+        // numberOfOutputs: 1 + 0-gain sink to ctx.destination is required on iOS Safari / WebKit
+        // and some Android WebViews so the audio pull-graph actually invokes process().
+        worklet = new AudioWorkletNode(ctx, 'pcm-capture', { numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1 });
+        worklet.port.onmessage = (e) => {
+          workletChunks++;
+          sendPcm(bytesToBase64(new Uint8Array(e.data)));
+        };
         source.connect(worklet);
+        if (typeof ctx.createGain === 'function' && typeof worklet.connect === 'function') {
+          silentGain = ctx.createGain();
+          silentGain.gain.value = 0;
+          worklet.connect(silentGain);
+          silentGain.connect(ctx.destination);
+        }
+        // Safety net: if a mobile browser loads AudioWorklet but never delivers any PCM chunk
+        // within 2.5s, fall back to ScriptProcessor automatically.
+        workletFallbackTimer = setTimeout(() => {
+          workletFallbackTimer = null;
+          if (!active || dead || !ctx || workletChunks > 0) return;
+          try { worklet?.port && (worklet.port.onmessage = null); worklet?.disconnect?.(); } catch { /* ignore */ }
+          worklet = null;
+          try {
+            attachScriptProcessor(source);
+            captureMode = 'scriptprocessor';
+          } catch { /* health check handles stall */ }
+        }, 2500);
         return 'worklet';
       } catch { /* fall back below */ }
     }
     if (!active || !ctx) return 'none';
-    const actualRate = ctx.sampleRate || SAMPLE_RATE;
-    processor = ctx.createScriptProcessor(4096, 1, 1);
-    processor.onaudioprocess = (e) => {
-      const ch = e.inputBuffer.getChannelData(0);
-      const samples = actualRate !== SAMPLE_RATE ? resampleFloat32(ch, actualRate, SAMPLE_RATE) : ch;
-      sendPcm(floatToPcm16Base64(samples));
-    };
-    source.connect(processor);
-    processor.connect(ctx.destination);
+    attachScriptProcessor(source);
     return 'scriptprocessor';
   }
 
@@ -364,9 +429,9 @@ export function createCloudEngine({ language = 'ko', model = CLOUD_STT_MODELS[0]
       dead = false;
       reconnects = 0;
       interim = '';
-      // Pre-create & resume AudioContext synchronously inside the user-gesture turn (iOS Safari).
+      // Take or create AudioContext synchronously inside the user-gesture turn (iOS Safari).
       if (!ctx || ctx.state === 'closed') {
-        ctx = createAudioContext();
+        ctx = takePrimedAudioContext();
       }
       resumeCtx();
       try {

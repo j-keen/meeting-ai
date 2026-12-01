@@ -19,10 +19,10 @@
 
 import { t } from './i18n.js';
 import { createKeyboardEngine } from './stt-keyboard.js';
-import { createCloudEngine, CLOUD_STT_MODELS } from './stt-cloud.js';
+import { createCloudEngine, CLOUD_STT_MODELS, primeCloudAudioContext } from './stt-cloud.js';
 import { createAndroidServiceEngine, isAndroidServiceAvailable } from './stt-android.js';
 import { confirmDialog } from './ui/dialogs.js';
-import { getUserApiKey, isCloudSttAvailable } from './gemini-api.js';
+import { getUserApiKey, isCloudSttAvailable, isProbeComplete, waitForProxyProbe } from './gemini-api.js';
 
 const DEBUG_KEY = 'meeting-ai-stt-debug';
 let debugEnabled = null;
@@ -419,6 +419,15 @@ export function createSTT() {
     async start({ language, settings, onInterim, onFinal, onError, onReplace, onFatalError, onConnecting, onConnected, onRecordingStream, session }) {
       if (isRunning) return true;
       const cfg = settings || {};
+      // Synchronously prime AudioContext inside the user tap gesture (iOS Safari / mobile Chrome)
+      // before any async probe or getUserMedia awaits can expire the gesture activation.
+      if (cfg.sttEngine !== 'keyboard') primeCloudAudioContext?.();
+      // If the initial /api/realtime-token probe is still in flight on slow mobile networks,
+      // wait briefly so we don't fall back to Web Speech prematurely.
+      if (typeof isProbeComplete === 'function' && !isProbeComplete() && !isCloudSttAvailable() && cfg.sttEngine !== 'keyboard') {
+        onConnecting?.();
+        await waitForProxyProbe?.(3000);
+      }
       const which = resolveEngine(cfg);
       sttDebug(`[STT] engine=${which} platform=${isMobileUA() ? 'mobile' : 'desktop'}`);
 

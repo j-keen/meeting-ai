@@ -185,10 +185,13 @@ function _backoffDelay(attempt, retryAfterSec) {
   return base + jitter;
 }
 
+let _probePromise = null;
+
 /**
  * Check if the server proxy is available (called once at app load)
  */
-export async function checkProxyAvailable() {
+export function checkProxyAvailable() {
+  if (_probePromise) return _probePromise;
   const probe = async (path) => {
     try {
       const res = await fetch(path, { method: 'OPTIONS' });
@@ -208,12 +211,34 @@ export async function checkProxyAvailable() {
     }
   };
   // The Gemini proxy is only probed when that (dormant) provider is active.
-  [_proxyAvailable, _openaiProxyAvailable, _realtimeTokenAvailable] = await Promise.all([
+  _probePromise = Promise.all([
     _provider === 'gemini' ? probe('/api/gemini') : Promise.resolve(false), probe('/api/openai'), probeRealtime(),
+  ]).then(([p, o, r]) => {
+    _proxyAvailable = p;
+    _openaiProxyAvailable = o;
+    _realtimeTokenAvailable = r;
+    _probeComplete = true;
+    emit('ai:probed');
+    return isProxyAvailable();
+  }).finally(() => {
+    _probePromise = null;
+  });
+  return _probePromise;
+}
+
+/**
+ * Wait for the initial proxy/realtime-token probe if it is still in flight (bounded by timeoutMs),
+ * so tapping Record right after page load on mobile does not fall back to Web Speech prematurely.
+ */
+export async function waitForProxyProbe(timeoutMs = 3000) {
+  if (_probeComplete) return;
+  const p = _probePromise || checkProxyAvailable();
+  let timer;
+  await Promise.race([
+    p.catch(() => {}),
+    new Promise((r) => { timer = setTimeout(r, timeoutMs); }),
   ]);
-  _probeComplete = true;
-  emit('ai:probed');
-  return isProxyAvailable();
+  clearTimeout(timer);
 }
 
 /** Whether checkProxyAvailable() has finished at least once (status UI shows "checking" until then). */
