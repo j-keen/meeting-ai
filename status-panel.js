@@ -1,12 +1,13 @@
 // @ts-check
 // status-panel.js - One plain line: is speech recognition + AI ready?
-// The app runs on OpenAI only (server key): cloud STT (gpt-4o-mini-transcribe) + GPT models.
+// The app runs on server keys: cloud STT on OpenAI (gpt-4o-mini-transcribe), AI on Claude when the
+// server has an Anthropic key and on GPT models otherwise.
 // Shown as a small chip next to the REC button (tap → short modal). On phones the chip lives in
 // the ⋯ menu, and the ⋯ toggle gets a warning dot while something is wrong.
 
 import { state, on } from './event-bus.js';
 import { t } from './i18n.js';
-import { isProxyAvailableFor, isRealtimeTokenAvailable, isProbeComplete, isCloudSttBlocked } from './gemini-api.js';
+import { isProxyAvailableFor, getProvider, isRealtimeTokenAvailable, isProbeComplete, isCloudSttBlocked } from './gemini-api.js';
 import { resolveEngine } from './stt.js';
 import { escapeHtml } from './utils.js';
 
@@ -21,7 +22,7 @@ export async function getRuntimeStatus() {
   // Switched off after failing to transcribe (no OpenAI credit left / repeated failures).
   const blocked = safe(() => isCloudSttBlocked(), false);
   const cloud = !blocked && (engine === 'cloud' || safe(() => isRealtimeTokenAvailable(), false));
-  const aiOk = safe(() => isProxyAvailableFor('openai'), false);
+  const aiOk = safe(() => isProxyAvailableFor(safe(() => getProvider(), 'openai')), false);
 
   const problems = [];
   if (!checking) {

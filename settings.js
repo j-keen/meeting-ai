@@ -13,7 +13,6 @@ import { getDefaultPrompt, getPromptForType } from './ai.js';
 import { t, setLanguage, setAiLanguage, getDefaultChatPresets as getDefaultChatPresetsFor } from './i18n.js';
 import { confirmDialog, promptDialog } from './ui/dialogs.js';
 import { registerModalCloseHook } from './ui.js';
-import { setProvider } from './gemini-api.js';
 import { ocrBusinessCard } from './meeting-prep.js';
 import { setAnalyticsOptOut, isAnalyticsEnabled } from './analytics.js';
 import { openPromptBuilder } from './prompt-builder.js';
@@ -24,19 +23,7 @@ import {
   downloadWhisperModel, deleteWhisperModel,
 } from './stt-whisper.js';
 
-
-
 const $ = (sel) => document.querySelector(sel);
-
-// Guards optional gemini-api.js exports: unit tests that partially mock that module (only
-// callGemini/isProxyAvailable) throw on read of a name they didn't stub, not just on call.
-function safeGemini(thunk) {
-  try {
-    return thunk();
-  } catch {
-    return undefined;
-  }
-}
 
 // ===== Dirty state tracking =====
 let settingsSnapshot = null;
@@ -177,10 +164,11 @@ export function initSettings() {
   // ===== Correction Dictionary (modal, immediate save) =====
   initCorrectionDict();
 
-  // ===== AI: OpenAI only, server key only =====
+  // ===== AI: server key only =====
   // Stored aiProvider / personal Gemini & OpenAI keys from older versions are ignored:
-  // no key provider is registered, so every request goes through the server proxy.
-  safeGemini(() => setProvider?.('openai'));
+  // no key provider is registered, so every request goes through the server proxy. The
+  // provider is not pinned here: gemini-api.js starts on OpenAI and its page-load probe
+  // switches to Claude when the server holds a Claude key.
   initBackup();
   initSttPrefsSettings();
   initWhisperSettings();

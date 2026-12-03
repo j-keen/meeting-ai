@@ -9,6 +9,9 @@
     "api/openai.js": {
       "maxDuration": 60
     },
+    "api/anthropic.js": {
+      "maxDuration": 300
+    },
     "api/diarize.js": {
       "maxDuration": 300
     }

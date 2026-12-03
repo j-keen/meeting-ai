@@ -1,12 +1,15 @@
 // gemini-api.js - Client-side AI request layer. Callers speak Gemini-shaped requests; the app
-// runs on OpenAI only (server key via /api/openai), so requests are converted to the OpenAI
-// model of the same tier. The Gemini proxy / personal-key paths remain for tests and a
-// possible revival, but the app never enables them.
+// runs on a server key, so requests are converted to the active provider's model of the same
+// tier: Claude (/api/anthropic) when the server has an Anthropic key, otherwise OpenAI
+// (/api/openai). The Gemini proxy / personal-key paths remain for tests and a possible revival,
+// but the app never enables them. Speech-to-text is separate and stays on OpenAI (Claude takes
+// no audio input).
 
 import { emit } from './event-bus.js';
 import { t } from './i18n.js';
 import { MODEL, OPENAI, resolveModel, isProModel, toProviderModel, tierOf } from './models.js';
 import { toOpenAIRequest, fromOpenAIResponse, parseOpenAISSE } from './openai-adapter.js';
+import { toAnthropicRequest, fromAnthropicResponse, parseAnthropicSSE } from './anthropic-adapter.js';
 import { canUse, incrementUsage, isModelAllowed, getUsage, getWarningLevel } from './usage-limiter.js';
 
 // ─── UsageLimitError ─────────────────────────────────────────────────────────
@@ -24,8 +27,10 @@ let _proxyAvailable = null;
 // ─── 사용자 개인 API 키 ──────────────────────────────────────────────────────
 let _userApiKeyProvider = () => '';
 let _openaiKeyProvider = () => '';
-let _provider = 'openai'; // 'gemini' | 'openai' — the app fixes this to 'openai'
+let _provider = 'openai'; // 'gemini' | 'openai' | 'anthropic' — 'openai' until the probe finds a Claude key
+let _providerPinned = false; // setProvider() was called: the probe must not switch providers
 let _openaiProxyAvailable = null;
+let _anthropicProxyAvailable = null;
 let _realtimeTokenAvailable = null;
 let _probeComplete = false;
 let _keyMode = 'fallback'; // 'proxy' | 'fallback' | 'direct'
@@ -43,9 +48,14 @@ export function setOpenAIKeyProvider(fn) {
   _openaiKeyProvider = typeof fn === 'function' ? fn : () => '';
 }
 
-/** Active provider: 'openai' (app default) or 'gemini' (dormant). Callers keep sending Gemini-shaped requests. */
+/**
+ * Pin the provider: 'openai', 'anthropic' or 'gemini' (dormant). The app does not call this —
+ * it starts on 'openai' and checkProxyAvailable() moves it to 'anthropic' when the server has a
+ * Claude key. Callers keep sending Gemini-shaped requests either way.
+ */
 export function setProvider(p) {
-  _provider = p === 'openai' ? 'openai' : 'gemini';
+  _provider = p === 'openai' || p === 'anthropic' ? p : 'gemini';
+  _providerPinned = true;
 }
 
 export function getProvider() {
@@ -53,6 +63,7 @@ export function getProvider() {
 }
 
 function _keyFor(provider) {
+  if (provider === 'anthropic') return ''; // server key only: a browser must never hold a Claude key
   return ((provider === 'openai' ? _openaiKeyProvider() : _userApiKeyProvider()) || '').trim();
 }
 
@@ -200,9 +211,10 @@ export function checkProxyAvailable() {
       return false;
     }
   };
-  const probeRealtime = async () => {
+  // Both of these answer { configured } on GET: whether the server holds that provider's key.
+  const probeConfigured = async (path) => {
     try {
-      const res = await fetch('/api/realtime-token', { method: 'GET' });
+      const res = await fetch(path, { method: 'GET' });
       if (!res.ok) return false;
       const data = await res.json().catch(() => ({}));
       return data.configured === true;
@@ -212,11 +224,15 @@ export function checkProxyAvailable() {
   };
   // The Gemini proxy is only probed when that (dormant) provider is active.
   _probePromise = Promise.all([
-    _provider === 'gemini' ? probe('/api/gemini') : Promise.resolve(false), probe('/api/openai'), probeRealtime(),
-  ]).then(([p, o, r]) => {
+    _provider === 'gemini' ? probe('/api/gemini') : Promise.resolve(false), probe('/api/openai'),
+    probeConfigured('/api/realtime-token'), probeConfigured('/api/anthropic'),
+  ]).then(([p, o, r, a]) => {
     _proxyAvailable = p;
     _openaiProxyAvailable = o;
     _realtimeTokenAvailable = r;
+    _anthropicProxyAvailable = a;
+    // A Claude key on the server means AI requests go to Claude (unless a provider was pinned).
+    if (!_providerPinned) _provider = a ? 'anthropic' : 'openai';
     _probeComplete = true;
     emit('ai:probed');
     return isProxyAvailable();
@@ -252,6 +268,7 @@ export function isRealtimeTokenAvailable() {
 
 /** Proxy availability for a specific provider (not just the active one). */
 export function isProxyAvailableFor(provider) {
+  if (provider === 'anthropic') return _anthropicProxyAvailable === true;
   return provider === 'openai' ? _openaiProxyAvailable === true : _proxyAvailable === true;
 }
 
@@ -282,7 +299,7 @@ export function isCloudSttAvailable() {
  * Returns whether the proxy for the ACTIVE provider is available (cached result)
  */
 export function isProxyAvailable() {
-  return _provider === 'openai' ? _openaiProxyAvailable === true : _proxyAvailable === true;
+  return isProxyAvailableFor(_provider);
 }
 
 function prepareBody(body) {
@@ -317,6 +334,7 @@ function _isFallbackableError(err) {
 }
 
 function _buildUrl(target, model, stream) {
+  if (_provider === 'anthropic') return '/api/anthropic';
   if (_provider === 'openai') {
     return target === 'proxy' ? '/api/openai' : 'https://api.openai.com/v1/chat/completions';
   }
@@ -370,6 +388,19 @@ async function _parseSSE(res, onChunk) {
   return { text: fullText, parts: allParts };
 }
 
+// Claude can decline a request (stop_reason "refusal" → finishReason 'SAFETY'). With nothing to
+// show, say so instead of handing the caller an empty answer to mis-parse.
+function _checkRefusal(result) {
+  const candidate = result?.candidates?.[0];
+  const reason = candidate ? candidate.finishReason : result?.finishReason;
+  const parts = candidate ? candidate.content?.parts : result?.parts;
+  if (reason !== 'SAFETY' || (parts || []).some(p => p?.text?.trim() || p?.functionCall)) return result;
+  const err = new Error(t('ai.refused'));
+  err.name = 'AiRefusalError';
+  err.refusal = true;
+  throw err;
+}
+
 /**
  * Issues one request against a single target. 429 exponential-backoff retry only applies
  * when this is the last (or only) target to try — if another target can take over, a 429
@@ -385,8 +416,10 @@ async function _parseSSE(res, onChunk) {
  */
 async function _request(target, model, body, { stream = false, onChunk, signal, retryOn429 = true } = {}) {
   const openai = _provider === 'openai';
-  model = openai ? toProviderModel(model, 'openai') : resolveModel(model);
-  const payload = openai ? toOpenAIRequest(model, body, { stream, tier: tierOf(model) }) : body;
+  const anthropic = _provider === 'anthropic';
+  model = openai || anthropic ? toProviderModel(model, _provider) : resolveModel(model);
+  const payload = anthropic ? toAnthropicRequest(model, body, { stream, tier: tierOf(model) })
+    : openai ? toOpenAIRequest(model, body, { stream, tier: tierOf(model) }) : body;
   const headers = { 'Content-Type': 'application/json' };
   if (openai && target === 'direct') headers.Authorization = `Bearer ${_keyFor('openai')}`;
   const maxRetries = retryOn429 ? MAX_RETRIES : 0;
@@ -420,6 +453,7 @@ async function _request(target, model, body, { stream = false, onChunk, signal, 
       throw err;
     }
 
+    if (anthropic) return _checkRefusal(stream ? await parseAnthropicSSE(res, onChunk) : fromAnthropicResponse(await res.json()));
     if (openai) return stream ? parseOpenAISSE(res, onChunk) : fromOpenAIResponse(await res.json());
     return stream ? _parseSSE(res, onChunk) : res.json();
   }

@@ -15,6 +15,7 @@ npm install
 | 이름 | 설명 |
 |------|------|
 | `GEMINI_API_KEY` | Gemini API 키 — Google AI Studio 키(`AIza…`) 또는 Google Cloud API 키(`AQ.…`); 프로젝트에 Generative Language API가 켜져 있어야 함 (`api/gemini.js`) |
+| `ANTHROPIC_API_KEY` | Claude 키 — 있으면 AI 분석·채팅·회의록이 Claude로 간다(`api/anthropic.js`, 가벼운 일 Haiku 5.5 / 설정 Sonnet 5.5 / 회의록 Opus 5.5). 없으면 OpenAI로 간다. 음성 인식에는 쓰이지 않는다 |
 | `OPENAI_API_KEY` | OpenAI 키 — GPT 프록시(`api/openai.js`)와 고정확도 클라우드 STT 임시 토큰(`api/realtime-token.js`)에 사용. 없으면 앱 설정의 개인 OpenAI 키로 직접 호출 |
 | `DEEPGRAM_API_KEY` | Deepgram API 키 (`api/transcribe.js`) |
 | `KV_REST_API_URL` / `KV_REST_API_TOKEN` | Vercel KV — rate limit, 애널리틱스 저장용 (없으면 rate limit은 fail-open) |
