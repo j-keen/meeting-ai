@@ -255,8 +255,26 @@ export function isProxyAvailableFor(provider) {
   return provider === 'openai' ? _openaiProxyAvailable === true : _proxyAvailable === true;
 }
 
+// Why cloud STT was found unusable on this page load ('' = usable). The token endpoint cannot
+// tell: with no OpenAI credit left it still mints tokens and the socket still opens, only
+// every utterance fails. Kept in memory only, so a reload tries the cloud engine again.
+let _cloudSttBlocked = '';
+
+/** Stop choosing the cloud STT engine until the page reloads (stt.js, on 'cloud-unavailable'). */
+export function blockCloudStt(reason = 'cloud-unavailable') {
+  if (_cloudSttBlocked) return;
+  _cloudSttBlocked = reason || 'cloud-unavailable';
+  emit('ai:probed'); // the status chip re-renders with the warning
+}
+
+/** Whether cloud STT was switched off for this page load after failing to transcribe. */
+export function isCloudSttBlocked() {
+  return !!_cloudSttBlocked;
+}
+
 /** Cloud STT (OpenAI Realtime) can run: server token endpoint or a personal OpenAI key. */
 export function isCloudSttAvailable() {
+  if (_cloudSttBlocked) return false;
   return _realtimeTokenAvailable === true || !!_keyFor('openai');
 }
 

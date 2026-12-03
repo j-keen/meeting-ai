@@ -1,6 +1,6 @@
 // api/gemini.js - Vercel Serverless proxy for Gemini API (with rate limiting)
 
-import { createClient } from '@vercel/kv';
+import { getKv, reportKvFailure } from './_kv.js';
 
 import { ALLOWED_MODELS, resolveModel, isProModel, MODEL } from '../models.js';
 const ALLOWED_ORIGINS = ['https://meeting-ai-seven.vercel.app', 'http://localhost:3000', 'http://localhost:5173'];
@@ -29,14 +29,11 @@ function getClientIp(req) {
 
 async function checkRateLimit(ip, model) {
   // KV 환경변수 없으면 rate limit 스킵 (로컬 개발)
-  if (!process.env.KV_REST_API_URL || !process.env.KV_REST_API_TOKEN) {
+  // (또는 방금 KV에 닿지 못했으면 1분간 건너뜀 — api/_kv.js)
+  const kv = getKv();
+  if (!kv) {
     return { allowed: true, count: 0, limit: 100, remaining: 100 };
   }
-
-  const kv = createClient({
-    url: process.env.KV_REST_API_URL,
-    token: process.env.KV_REST_API_TOKEN,
-  });
 
   const config = RATE_LIMITS[model] || RATE_LIMITS.default;
   const key = `rl:${ip}:${isProModel(model) ? 'pro' : 'std'}`;
@@ -50,6 +47,7 @@ async function checkRateLimit(ip, model) {
     return { allowed: count <= config.max, count, limit: config.max, remaining };
   } catch (err) {
     // KV 장애 시 fail-open (요청 허용)
+    reportKvFailure();
     console.warn('[rate-limit] KV error, failing open:', err.message);
     return { allowed: true, count: 0, limit: config.max, remaining: config.max };
   }

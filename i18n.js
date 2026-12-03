@@ -183,7 +183,10 @@ const translations = {
     'status.summary_ok': 'Speech recognition and AI both run on OpenAI through the server. All good.',
     'status.summary_problem': 'Something needs attention:',
     'status.problem_stt_fallback': 'Cloud speech recognition is unavailable (no server OpenAI key), so the browser\'s built-in recognizer is used instead.',
+    'status.problem_stt_blocked': 'High-accuracy speech recognition is off: the OpenAI account has no credit left or keeps failing. Another recognizer is used meanwhile. Reload the page after the account is topped up.',
     'stt.cloud_no_key': 'Speech recognition is not available: the server has no OpenAI key configured.',
+    'stt.cloud_quota': 'High-accuracy speech recognition is unavailable: the OpenAI account has no credit left. Switching to another recognizer so the transcript keeps going.',
+    'stt.cloud_failing': 'High-accuracy speech recognition keeps failing ({message}). Switching to another recognizer so the transcript keeps going.',
     // Android app (native background recorder)
     'android.battery_prompt': 'To keep recording while the screen is off, let Meeting AI run without battery optimization. Some phones (e.g. Samsung) otherwise stop background recording after a while.',
     'android.battery_allow': 'Allow',
@@ -1544,7 +1547,10 @@ const translations = {
     'status.summary_ok': '음성 인식과 AI 모두 서버를 통해 OpenAI로 정상 동작 중입니다.',
     'status.summary_problem': '확인이 필요합니다:',
     'status.problem_stt_fallback': '클라우드 음성 인식을 쓸 수 없어(서버 OpenAI 키 없음) 브라우저 내장 인식으로 대체합니다.',
+    'status.problem_stt_blocked': '고정확도 음성 인식이 꺼졌습니다: OpenAI 크레딧이 소진됐거나 계속 실패합니다. 그동안 다른 음성 인식으로 기록합니다. 크레딧을 충전한 뒤 새로고침하면 다시 켜집니다.',
     'stt.cloud_no_key': '음성 인식을 쓸 수 없습니다: 서버에 OpenAI 키가 설정되어 있지 않습니다.',
+    'stt.cloud_quota': '고정확도 음성 인식을 쓸 수 없어요: OpenAI 크레딧이 모두 소진됐습니다. 다른 음성 인식으로 바꿔서 계속 기록합니다.',
+    'stt.cloud_failing': '고정확도 음성 인식이 계속 실패합니다({message}). 다른 음성 인식으로 바꿔서 계속 기록합니다.',
     // Android 앱 (네이티브 백그라운드 녹음)
     'android.battery_prompt': '화면이 꺼져도 녹음이 계속되려면 Meeting AI를 배터리 최적화에서 제외해야 해요. 그렇지 않으면 일부 휴대폰(삼성 등)이 잠시 뒤 백그라운드 녹음을 멈춥니다.',
     'android.battery_allow': '허용',

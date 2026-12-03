@@ -503,6 +503,43 @@ describe('STT auto-recovery', () => {
     }
   });
 
+  it('cloud STT unavailable (no credit): switches engines at once, without counting as a retry', async () => {
+    vi.useFakeTimers();
+    try {
+      await start();
+      fakeStt.cb.onFatalError('cloud', 'cloud-unavailable');
+      await vi.advanceTimersByTimeAsync(400);
+      expect(createSTT).toHaveBeenCalledTimes(2); // restarted right away, no 1 s backoff
+      expect(state.phase).toBe('recording');
+      // the replacement engine failing later still gets the normal first quick retry
+      fakeStt.cb.onFatalError('webspeech');
+      await vi.advanceTimersByTimeAsync(1100);
+      expect(createSTT).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('cloud STT unavailable on a phone: the recorder lets go of the mic before the device recognizer starts', async () => {
+    vi.useFakeTimers();
+    const ua = navigator.userAgent;
+    const recorder = await import('../audio-recorder.js');
+    recorder.stopAudioRecording.mockClear();
+    try {
+      await start();
+      Object.defineProperty(navigator, 'userAgent', { value: 'Mozilla/5.0 (Linux; Android 14; SM-S921N) Chrome/130.0 Mobile Safari/537.36', configurable: true });
+      state._audioRecordingActive = true; // the recorder holds a clone of the cloud engine's mic
+      fakeStt.cb.onFatalError('cloud', 'cloud-unavailable');
+      await vi.advanceTimersByTimeAsync(400);
+      expect(recorder.stopAudioRecording).toHaveBeenCalledTimes(1);
+      expect(state._audioRecordingActive).toBe(false);
+      expect(createSTT).toHaveBeenCalledTimes(2);
+    } finally {
+      Object.defineProperty(navigator, 'userAgent', { value: ua, configurable: true });
+      vi.useRealTimers();
+    }
+  });
+
   it('a duplicate fatal while a retry is pending does not double-schedule', async () => {
     vi.useFakeTimers();
     try {

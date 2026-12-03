@@ -19,10 +19,10 @@
 
 import { t } from './i18n.js';
 import { createKeyboardEngine } from './stt-keyboard.js';
-import { createCloudEngine, CLOUD_STT_MODELS, primeCloudAudioContext } from './stt-cloud.js';
+import { createCloudEngine, CLOUD_STT_MODELS, primeCloudAudioContext, releasePrimedAudioContext } from './stt-cloud.js';
 import { createAndroidServiceEngine, isAndroidServiceAvailable } from './stt-android.js';
 import { confirmDialog } from './ui/dialogs.js';
-import { getUserApiKey, isCloudSttAvailable, isProbeComplete, waitForProxyProbe } from './gemini-api.js';
+import { getUserApiKey, isCloudSttAvailable, isProbeComplete, waitForProxyProbe, blockCloudStt } from './gemini-api.js';
 
 const DEBUG_KEY = 'meeting-ai-stt-debug';
 let debugEnabled = null;
@@ -421,7 +421,9 @@ export function createSTT() {
       const cfg = settings || {};
       // Synchronously prime AudioContext inside the user tap gesture (iOS Safari / mobile Chrome)
       // before any async probe or getUserMedia awaits can expire the gesture activation.
-      if (cfg.sttEngine !== 'keyboard') primeCloudAudioContext?.();
+      // Only when the cloud engine may still be the one: it is the only engine that uses it.
+      const cloudPossible = !isAndroidServiceAvailable() && (isCloudSttAvailable() || !isProbeComplete());
+      if (cloudPossible && cfg.sttEngine !== 'keyboard') primeCloudAudioContext?.();
       // If the initial /api/realtime-token probe is still in flight on slow mobile networks,
       // wait briefly so we don't fall back to Web Speech prematurely.
       if (typeof isProbeComplete === 'function' && !isProbeComplete() && !isCloudSttAvailable() && cfg.sttEngine !== 'keyboard') {
@@ -430,12 +432,17 @@ export function createSTT() {
       }
       const which = resolveEngine(cfg);
       sttDebug(`[STT] engine=${which} platform=${isMobileUA() ? 'mobile' : 'desktop'}`);
+      if (which !== 'cloud') releasePrimedAudioContext?.(); // primed for nothing: close it
 
       const safeFinal = (text, ...meta) => { if (text && text.trim()) onFinal(text, ...meta); };
       // settled: what the engine's stop() returned (the Android service still hands over its
       // last lines and recording after this), so the session can wait for it.
       const fatal = (variant, reason) => {
-        sttDebug('[STT] fatal engine error — resetting');
+        sttDebug(`[STT] fatal engine error (${reason || 'unknown'}) — resetting`);
+        // The cloud engine cannot transcribe (no credit left / failing utterances): stop
+        // choosing it until a reload, so the session's restart lands on the device's own
+        // recognizer instead of the same dead end.
+        if (reason === 'cloud-unavailable') blockCloudStt(reason);
         let settled;
         try { settled = engine?.stop(); } catch { /* already torn down */ }
         isRunning = false;

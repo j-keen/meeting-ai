@@ -11,7 +11,7 @@
 // response_format=diarized_json, chunking_strategy=auto (verified 2026-09-27: known speakers
 // come back under the given names, unknown ones as 'A', 'B', …).
 
-import { createClient } from '@vercel/kv';
+import { getKv, reportKvFailure } from './_kv.js';
 
 export const config = {
   api: { bodyParser: false },
@@ -44,16 +44,17 @@ function getClientIp(req) {
 
 async function checkRateLimit(ip) {
   // No KV configured (local dev): no limit.
-  if (!process.env.KV_REST_API_URL || !process.env.KV_REST_API_TOKEN) {
+  const kv = getKv(); // null also when the store was unreachable a moment ago (api/_kv.js)
+  if (!kv) {
     return { allowed: true, limit: RATE_LIMIT.max, remaining: RATE_LIMIT.max };
   }
-  const kv = createClient({ url: process.env.KV_REST_API_URL, token: process.env.KV_REST_API_TOKEN });
   const key = `rl:${ip}:diarize`;
   try {
     const count = await kv.incr(key);
     if (count === 1) await kv.pexpire(key, RATE_LIMIT.windowMs);
     return { allowed: count <= RATE_LIMIT.max, limit: RATE_LIMIT.max, remaining: Math.max(0, RATE_LIMIT.max - count) };
   } catch (err) {
+    reportKvFailure();
     console.warn('[diarize] KV error, failing open:', err.message);
     return { allowed: true, limit: RATE_LIMIT.max, remaining: RATE_LIMIT.max };
   }

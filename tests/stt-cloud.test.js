@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { createCloudEngine, CLOUD_STT_MODELS } from '../stt-cloud.js';
+import { createCloudEngine, CLOUD_STT_MODELS, isCloudQuotaError } from '../stt-cloud.js';
+import { t } from '../i18n.js';
 
 class FakeSocket {
   static instances = [];
@@ -90,6 +91,63 @@ describe('createCloudEngine', () => {
     engine.stop();
     expect(stream.track.stop).toHaveBeenCalled();
     expect(ws.readyState).toBe(3);
+  });
+
+  describe('utterances the server heard but could not transcribe', () => {
+    const NO_CREDIT = { type: 'insufficient_quota', code: 'credit_balance_exhausted', message: 'You have no credits remaining.' };
+    const FAILED = 'conversation.item.input_audio_transcription.failed';
+    async function started() {
+      const engine = createCloudEngine({ getPersonalKey: () => 'k' });
+      const onError = vi.fn(); const onFatal = vi.fn(); const onFinal = vi.fn();
+      const p = engine.start(vi.fn(), onFinal, onError, null, onFatal, vi.fn());
+      await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
+      const ws = FakeSocket.instances[0]; ws.open(); await p;
+      return { engine, ws, onError, onFatal, onFinal };
+    }
+
+    it('recognizes no-credit / quota / billing errors, not rate limits', () => {
+      expect(isCloudQuotaError(NO_CREDIT)).toBe(true);
+      expect(isCloudQuotaError({ type: 'insufficient_quota' })).toBe(true);
+      expect(isCloudQuotaError({ code: 'billing_hard_limit_reached' })).toBe(true);
+      expect(isCloudQuotaError({ type: 'rate_limit_error', code: 'rate_limit_exceeded' })).toBe(false);
+      expect(isCloudQuotaError({ type: 'server_error' })).toBe(false);
+      expect(isCloudQuotaError(null)).toBe(false);
+    });
+
+    it('no credit left: tells the user and hands over as cloud-unavailable at the first failed utterance', async () => {
+      const { ws, onError, onFatal } = await started();
+      ws.message({ type: FAILED, item_id: 'i1', error: NO_CREDIT });
+      expect(onError).toHaveBeenCalledWith(t('stt.cloud_quota'));
+      expect(onFatal).toHaveBeenCalledWith('cloud', 'cloud-unavailable');
+      expect(stream.track.stop).toHaveBeenCalled(); // mic released for the next engine
+      expect(ws.readyState).toBe(3);
+      // late events from the dead engine are ignored
+      ws.message({ type: FAILED, item_id: 'i2', error: NO_CREDIT });
+      expect(onFatal).toHaveBeenCalledTimes(1);
+    });
+
+    it('a no-credit session error is treated the same way', async () => {
+      const { ws, onFatal } = await started();
+      ws.message({ type: 'error', error: NO_CREDIT });
+      expect(onFatal).toHaveBeenCalledWith('cloud', 'cloud-unavailable');
+    });
+
+    it('a stray failure is ignored; three in a row hand over', async () => {
+      const { ws, onError, onFatal, onFinal } = await started();
+      const flaky = { type: 'server_error', message: 'model overloaded' };
+      ws.message({ type: FAILED, error: flaky });
+      ws.message({ type: FAILED, error: flaky });
+      expect(onFatal).not.toHaveBeenCalled();
+      ws.message({ type: 'conversation.item.input_audio_transcription.completed', transcript: '네' });
+      expect(onFinal).toHaveBeenCalledWith('네'); // a success resets the run
+      ws.message({ type: FAILED, error: flaky });
+      ws.message({ type: FAILED, error: flaky });
+      expect(onFatal).not.toHaveBeenCalled();
+      expect(onError).not.toHaveBeenCalled();
+      ws.message({ type: FAILED, error: flaky });
+      expect(onError).toHaveBeenCalledWith(t('stt.cloud_failing', { message: 'model overloaded' }));
+      expect(onFatal).toHaveBeenCalledWith('cloud', 'cloud-unavailable');
+    });
   });
 
   it('reports a fatal error when the microphone is unavailable', async () => {

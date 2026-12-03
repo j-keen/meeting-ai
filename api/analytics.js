@@ -1,6 +1,6 @@
 // api/analytics.js - 이벤트 수집 엔드포인트 (Vercel KV)
 
-import { createClient } from '@vercel/kv';
+import { getKv, reportKvFailure } from './_kv.js';
 
 const ALLOWED_ORIGINS = ['https://meeting-ai-seven.vercel.app', 'http://localhost:3000', 'http://localhost:5173'];
 const MAX_EVENTS_PER_BATCH = 100;
@@ -35,7 +35,9 @@ export default async function handler(req, res) {
   }
 
   // KV 환경변수 없으면 로컬 개발에서는 조용히 성공 반환
-  if (!process.env.KV_REST_API_URL || !process.env.KV_REST_API_TOKEN) {
+  // (KV에 방금 닿지 못했으면 1분간 건너뜀 — api/_kv.js)
+  const kv = getKv();
+  if (!kv) {
     return res.status(204).end();
   }
 
@@ -59,11 +61,6 @@ export default async function handler(req, res) {
     if (validEvents.length === 0) {
       return res.status(400).json({ error: 'No valid events' });
     }
-
-    const kv = createClient({
-      url: process.env.KV_REST_API_URL,
-      token: process.env.KV_REST_API_TOKEN,
-    });
 
     const dateKey = getDateKey();
     const pipeline = kv.pipeline();
@@ -105,6 +102,7 @@ export default async function handler(req, res) {
 
     return res.status(204).end();
   } catch (err) {
+    reportKvFailure();
     console.error('[analytics] Error:', err.message);
     // 애널리틱스 에러는 클라이언트에게 성공으로 응답 (best-effort)
     return res.status(204).end();

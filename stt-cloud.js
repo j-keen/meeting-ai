@@ -30,6 +30,16 @@ export function resampleFloat32(input, fromRate, toRate = SAMPLE_RATE) {
   return out;
 }
 
+/**
+ * True when the account behind the key cannot pay for transcription (no credit, quota or
+ * billing problem). Retrying this engine cannot help until the account is topped up.
+ * @param {{ type?: string, code?: string } | null | undefined} error
+ */
+export function isCloudQuotaError(error) {
+  const tag = `${error?.type || ''} ${error?.code || ''}`.toLowerCase();
+  return /insufficient_quota|quota_exceeded|credit|billing/.test(tag);
+}
+
 /** Create an AudioContext preferring 24 kHz, falling back to device default rate if unsupported. */
 function createAudioContext() {
   const AC = window.AudioContext || /** @type {any} */ (window).webkitAudioContext;
@@ -54,6 +64,17 @@ export function primeCloudAudioContext() {
     }
     _primedCtx?.resume?.()?.catch?.(() => {});
   } catch { /* ignore */ }
+}
+
+/**
+ * Close a primed context nobody took: another engine was chosen after all. Left open it keeps
+ * an audio output stream running for the rest of the page (and browsers allow only a handful
+ * of contexts), which matters on phones where the device recognizer starts next.
+ */
+export function releasePrimedAudioContext() {
+  const c = _primedCtx;
+  _primedCtx = null;
+  try { if (c && c.state !== 'closed') c.close()?.catch?.(() => {}); } catch { /* ignore */ }
 }
 
 function takePrimedAudioContext() {
@@ -153,6 +174,8 @@ export function createCloudEngine({ language = 'ko', model = CLOUD_STT_MODELS[0]
   const AUDIO_STALL_FATAL_MS = 12000;
   const MAX_BUFFERED_BYTES = 2 * 1024 * 1024; // ~40 s of audio stuck in the socket → reconnect
   const MAX_RECONNECTS = 5;
+  const MAX_FAILED_UTTERANCES = 3; // heard by the server but not transcribed, in a row
+  let failedUtterances = 0;
 
   const lang = ['ko', 'en', 'ja', 'zh'].includes(language) ? language : 'ko';
   const sttModel = CLOUD_STT_MODELS.includes(model) ? model : CLOUD_STT_MODELS[0];
@@ -227,11 +250,17 @@ export function createCloudEngine({ language = 'ko', model = CLOUD_STT_MODELS[0]
         case 'conversation.item.input_audio_transcription.completed': {
           const text = (msg.transcript || interim || '').trim();
           interim = '';
+          failedUtterances = 0;
           if (text) cb.onFinal?.(text);
           break;
         }
+        case 'conversation.item.input_audio_transcription.failed':
+          interim = '';
+          transcriptionFailed(msg.error);
+          break;
         case 'error':
-          cb.onError?.(`Cloud STT: ${msg.error?.message || 'unknown error'}`);
+          if (isCloudQuotaError(msg.error)) transcriptionFailed(msg.error);
+          else cb.onError?.(`Cloud STT: ${msg.error?.message || 'unknown error'}`);
           break;
         default:
           break;
@@ -270,6 +299,23 @@ export function createCloudEngine({ language = 'ko', model = CLOUD_STT_MODELS[0]
     dead = true;
     teardown();
     cb.onFatalError?.('cloud', reason);
+  }
+
+  /**
+   * The server heard an utterance but returned no text. One stray failure is ignored. An
+   * account that cannot pay (no credit left) or a run of failures means this engine will not
+   * produce a single line — while the token is still minted, the socket still opens and VAD
+   * still fires, so the screen would say "listening…" forever. Tell the user and hand over
+   * with 'cloud-unavailable': stt.js stops choosing the cloud engine for this page load and
+   * the session restarts on the device's own recognizer.
+   */
+  function transcriptionFailed(error) {
+    if (dead || !active) return;
+    const quota = isCloudQuotaError(error);
+    failedUtterances++;
+    if (!quota && failedUtterances < MAX_FAILED_UTTERANCES) return;
+    cb.onError?.(quota ? t('stt.cloud_quota') : t('stt.cloud_failing', { message: error?.message || error?.code || 'error' }));
+    giveUp('cloud-unavailable');
   }
 
   function bytesToBase64(bytes) {
@@ -428,6 +474,7 @@ export function createCloudEngine({ language = 'ko', model = CLOUD_STT_MODELS[0]
       paused = false;
       dead = false;
       reconnects = 0;
+      failedUtterances = 0;
       interim = '';
       // Take or create AudioContext synchronously inside the user-gesture turn (iOS Safari).
       if (!ctx || ctx.state === 'closed') {

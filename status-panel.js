@@ -6,7 +6,7 @@
 
 import { state, on } from './event-bus.js';
 import { t } from './i18n.js';
-import { isProxyAvailableFor, isRealtimeTokenAvailable, isProbeComplete } from './gemini-api.js';
+import { isProxyAvailableFor, isRealtimeTokenAvailable, isProbeComplete, isCloudSttBlocked } from './gemini-api.js';
 import { resolveEngine } from './stt.js';
 import { escapeHtml } from './utils.js';
 
@@ -18,12 +18,15 @@ export async function getRuntimeStatus() {
   const checking = !safe(() => isProbeComplete(), true);
   const live = state.phase === 'recording' && !!state.sttEngineName;
   const engine = live ? state.sttEngineName : resolveEngine(s);
-  const cloud = engine === 'cloud' || safe(() => isRealtimeTokenAvailable(), false);
+  // Switched off after failing to transcribe (no OpenAI credit left / repeated failures).
+  const blocked = safe(() => isCloudSttBlocked(), false);
+  const cloud = !blocked && (engine === 'cloud' || safe(() => isRealtimeTokenAvailable(), false));
   const aiOk = safe(() => isProxyAvailableFor('openai'), false);
 
   const problems = [];
   if (!checking) {
-    if (!cloud) problems.push(t('status.problem_stt_fallback'));
+    if (blocked) problems.push(t('status.problem_stt_blocked'));
+    else if (!cloud) problems.push(t('status.problem_stt_fallback'));
     if (!aiOk) problems.push(t('status.problem_ai_no_key'));
   }
   return { checking, live, engine, sttOk: checking || cloud, aiOk: checking || aiOk, ok: problems.length === 0, problems };

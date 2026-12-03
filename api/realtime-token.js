@@ -2,7 +2,7 @@
 // The browser never sees OPENAI_API_KEY; it gets an ek_… value valid for ~10 minutes,
 // good only for opening one transcription session.
 
-import { createClient } from '@vercel/kv';
+import { getKv, reportKvFailure } from './_kv.js';
 
 const ALLOWED_ORIGINS = ['https://meeting-ai-seven.vercel.app', 'http://localhost:3000', 'http://localhost:5173'];
 const ALLOWED_MODELS = ['gpt-4o-mini-transcribe', 'gpt-4o-transcribe', 'gpt-live-transcribe'];
@@ -28,9 +28,9 @@ function clientIp(req) {
  * extend its own lockout (or that of everyone behind the same NAT).
  */
 async function rateLimited(ip) {
-  if (!process.env.KV_REST_API_URL || !process.env.KV_REST_API_TOKEN) return 0;
+  const kv = getKv(); // null: not configured, or unreachable a moment ago → fail open at once
+  if (!kv) return 0;
   try {
-    const kv = createClient({ url: process.env.KV_REST_API_URL, token: process.env.KV_REST_API_TOKEN });
     const key = `rl:${ip}:rt-token`;
     const retryAfter = async () => {
       const ttl = Number(await kv.pttl(key));
@@ -41,6 +41,7 @@ async function rateLimited(ip) {
     if (count === 1) await kv.pexpire(key, LIMIT.windowMs);
     return count > LIMIT.max ? retryAfter() : 0; // a race past the check above
   } catch (err) {
+    reportKvFailure();
     console.warn('[rate-limit] KV error, failing open:', err.message);
     return 0;
   }

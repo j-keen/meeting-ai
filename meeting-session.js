@@ -303,6 +303,26 @@ function recoverStt(engineName, reason) {
     return;
   }
   if (recTimers.has('sttRecover')) return; // a retry is already scheduled
+  if (reason === 'cloud-unavailable') {
+    // Cloud STT cannot transcribe (no credit left / failing) and stt.js has switched it off
+    // for this page load, so this restart picks the device's own recognizer. Not a retry of
+    // the same engine: no backoff, no "reconnecting" count.
+    log('stt: cloud unavailable — switching to the device recognizer');
+    recTimers.after('sttRecover', 300, async () => {
+      if (state.phase !== 'recording') return;
+      // Android's recognizer cannot share the mic with a getUserMedia stream, and the
+      // recorder still holds the cloud engine's clone: finish that recording run first.
+      if (isMobileLike() && state._audioRecordingActive) {
+        state._audioRecordingActive = false;
+        detachStreamLevel();
+        await stopAudioRecording().catch(() => {});
+        if (state.phase !== 'recording') return;
+      }
+      const ok = await startStt({ withStream: false });
+      if (!ok) recoverStt(engineName);
+    });
+    return;
+  }
   sttRecoverAttempts++;
   if (sttRecoverAttempts === 1) {
     setSessionStatusOverride(t('stt.reconnecting'));
